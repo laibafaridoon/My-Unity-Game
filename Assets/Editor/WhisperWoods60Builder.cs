@@ -8,14 +8,15 @@ using System.Collections.Generic;
 
 /// <summary>
 /// Builds and wires the 60% Semester Milestone for Whisper Woods: The Forest That Remembers
-/// directly inside Level1.unity (Polluted Pond mission, realistic SimpleWaterURP pond, stones,
-/// grass & flowers, Lumi fox companion, Tiko turtle NPC, 6 waste items, 3 sorting bins,
-/// Forest Gate + Heart Tree teaser, Player CapsuleCollider, and complete HUD).
+/// directly inside Level1.unity (smooth walkable terrain path, realistic SimpleWaterURP pond,
+/// waterfall, giant glowing Heart Tree, rustic wooden bridge/gate, butterflies, stones, grass,
+/// Lumi fox companion, Tiko turtle NPC, 6 waste items, 3 sorting bins, WhisperCameraController,
+/// Player CapsuleCollider, and complete HUD).
 /// </summary>
 [InitializeOnLoad]
 public static class WhisperWoods60Builder
 {
-    private const string PREF_KEY = "WhisperWoods60Builder_Applied_v1";
+    private const string PREF_KEY = "WhisperWoods60Builder_Applied_v2";
     private const string SCENE_PATH = "Assets/Scenes/Level1.unity";
     private const string ROOT_SCENE_PATH = "Assets/Level1.unity";
 
@@ -35,7 +36,7 @@ public static class WhisperWoods60Builder
     [MenuItem("Tools/Build Whisper Woods 60% Milestone (Level1)")]
     public static void BuildAll()
     {
-        Debug.Log("==== Starting Whisper Woods 60% Milestone Build ====");
+        Debug.Log("==== Starting Whisper Woods 60% Milestone Build (v2 Scenic Valley) ====");
 
         EnsureDirectories();
         GenerateAllAudioClips();
@@ -49,51 +50,63 @@ public static class WhisperWoods60Builder
             return;
         }
 
+        // Duplicate TerrainData to Assets/Level1_Terrain.asset so SampleScene.unity stays untouched
+        TerrainData td = EnsureDedicatedLevel1Terrain(terrain);
+
         // Clean up any previously generated Whisper Woods objects so rebuilds are idempotent
         CleanupGeneratedObjects();
 
-        // 1. Ensure Player has CapsuleCollider + PlayerInteraction + grounded cleanly
-        GameObject playerObj = SetupPlayer(terrain);
-
-        // 2. Ensure existing trees have trunk colliders & fix sunken Rock_1
-        SetupExistingTreesAndRocks(terrain);
-
-        // 3. Upgrade Pond to realistic SimpleWaterURP + PondBed + Sludge + Restoration Particles
         Vector3 pondCenter = new Vector3(24.5f, 0f, 23.8f);
         float pondRadiusX = 5.4f;
         float pondRadiusZ = 6.6f;
-        PondEnvironment pondEnv = BuildRealisticPond(terrain, pondCenter, pondRadiusX, pondRadiusZ, foamTex);
 
-        // 4. Add natural river stones & boulders around the pond shoreline
-        BuildPondStones(terrain, pondCenter, pondRadiusX, pondRadiusZ);
+        // 0. Sculpt a smooth walkable valley & clear paths on Level1_Terrain so player NEVER gets stuck!
+        float baseValleyY = SculptWalkableValleyAndPaths(terrain, td, pondCenter, pondRadiusX, pondRadiusZ);
 
-        // 5. Add grass & wildflower clumps around the pond shoreline
+        // 1. Ensure Player has CapsuleCollider + PlayerInteraction + clean spawn facing the Pond & Heart Tree
+        GameObject playerObj = SetupPlayer(terrain, pondCenter);
+
+        // 2. Configure smooth non-clipping WhisperCameraController on CinemachineCamera
+        SetupCamera(playerObj);
+
+        // 3. Ensure existing trees have trunk colliders & relocate any trees blocking the clear path
+        SetupExistingTreesAndRocks(terrain, pondCenter);
+
+        // 4. Upgrade Pond to realistic SimpleWaterURP + PondBed + Underwater Stones + Waterfall + Restored Wildlife
+        PondEnvironment pondEnv = BuildRealisticPond(terrain, pondCenter, pondRadiusX, pondRadiusZ, baseValleyY, foamTex);
+        BuildPondWaterfall(terrain, new Vector3(18.6f, baseValleyY, 23.8f), baseValleyY);
+        GameObject wildlifeRoot = BuildRestoredWildlife(pondCenter, baseValleyY);
+
+        // 5. Add natural river stones & stepping stones around the pond shoreline (non-blocking)
+        BuildPondStonesAndPath(terrain, pondCenter, pondRadiusX, pondRadiusZ);
+
+        // 6. Add lush grass & wildflowers around the pond shoreline
         Renderer[] grassRenderers = BuildPondGrassAndFlowers(terrain, pondCenter, pondRadiusX, pondRadiusZ);
         pondEnv.shoreGrassRenderers = grassRenderers;
 
-        // 6. Build Lumi (Magical Fox Companion) prefab & place near Player
+        // 7. Build Lumi (Magical Fox Companion) & Tiko (Turtle NPC)
         LumiCompanion lumi = BuildLumiFox(terrain, playerObj);
+        TikoNPC tiko = BuildTikoTurtle(terrain, new Vector3(30.4f, 0f, 25.6f), pondCenter, baseValleyY + 0.12f);
 
-        // 7. Build Tiko (Worried -> Happy Turtle NPC) near Pond edge
-        TikoNPC tiko = BuildTikoTurtle(terrain, new Vector3(30.8f, 0f, 25.8f), pondCenter, pondEnv.transform.position.y);
-
-        // 8. Build 6 Waste Items around the Pond
-        BuildWasteItems(terrain, pondEnv.transform.position.y);
-
-        // 9. Build 3 Color-Coded Sorting Bins (Plastic, Paper, Organic)
+        // 8. Build 6 Waste Items & 3 Color-Coded Sorting Bins
+        BuildWasteItems(terrain, baseValleyY + 0.12f);
         BuildSortingBins(terrain);
 
-        // 10. Build Forest Gate & Heart Tree + Reward Magic Crystals
+        // 9. Build Rustic Wooden Bridge/Archway Gate & Giant Glowing Heart Tree visible behind Pond!
         ForestGate gate = BuildForestGate(terrain);
-        GameObject crystalsRoot = BuildHeartTreeAndCrystals(terrain);
+        GameObject crystalsRoot = BuildHeartTreeAndCrystals(terrain, pondCenter);
 
-        // 11. Build AudioFeedbackManager & HUD Canvas & GameManager
-        AudioFeedbackManager audioMgr = BuildAudioManager();
+        // 10. Build AudioFeedbackManager, HUD Canvas, and GameManager
+        BuildAudioManager();
         WhisperWoodsHUD hud = BuildHUD();
-        BuildGameManager(pondEnv, lumi, tiko, gate, hud, crystalsRoot);
+        GameManager gm = BuildGameManager(pondEnv, lumi, tiko, gate, hud, crystalsRoot);
+        if (wildlifeRoot != null)
+            wildlifeRoot.SetActive(false);
 
-        // Wire Pause menu buttons to GameManager
-        WirePauseButtons(hud);
+        if (wildlifeRoot != null && crystalsRoot != null)
+            wildlifeRoot.transform.SetParent(crystalsRoot.transform, true);
+
+        WirePauseButtons(hud, gm);
 
         EditorUtility.SetDirty(pondEnv);
         EditorSceneManager.MarkSceneDirty(scene);
@@ -120,7 +133,8 @@ public static class WhisperWoods60Builder
         string[] generatedNames =
         {
             "PondBed", "PondMudRim", "PondSludgeGroup", "PondRestorationSparkles", "PondMagicLight",
-            "PondStones", "PondGrass", "Lumi", "Tiko", "WasteItems", "SortingBins",
+            "PondUnderwaterStones", "PondWaterfall", "RestoredWildlife",
+            "PondStones", "PondSteppingPath", "PondGrass", "Lumi", "Tiko", "WasteItems", "SortingBins",
             "ForestGateRoot", "HeartTreeArea", "RewardCrystalsRoot",
             "WhisperWoodsManagers", "WhisperWoodsHUD", "AudioFeedbackManager"
         };
@@ -138,10 +152,135 @@ public static class WhisperWoods60Builder
         return t.SampleHeight(new Vector3(x, 0f, z)) + t.transform.position.y;
     }
 
-    // -------------------------------------------------------------------------
-    // 1. PLAYER SETUP (CapsuleCollider + PlayerInteraction + Ground Check)
-    // -------------------------------------------------------------------------
-    private static GameObject SetupPlayer(Terrain terrain)
+    private static TerrainData EnsureDedicatedLevel1Terrain(Terrain terrain)
+    {
+        string targetPath = "Assets/Level1_Terrain.asset";
+        TerrainData existing = AssetDatabase.LoadAssetAtPath<TerrainData>(targetPath);
+        if (existing == null && terrain.terrainData != null)
+        {
+            string srcPath = AssetDatabase.GetAssetPath(terrain.terrainData);
+            if (!string.IsNullOrEmpty(srcPath) && srcPath != targetPath)
+            {
+                AssetDatabase.CopyAsset(srcPath, targetPath);
+                AssetDatabase.ImportAsset(targetPath);
+            }
+            existing = AssetDatabase.LoadAssetAtPath<TerrainData>(targetPath);
+        }
+
+        if (existing != null)
+        {
+            terrain.terrainData = existing;
+            TerrainCollider tc = terrain.GetComponent<TerrainCollider>();
+            if (tc != null) tc.terrainData = existing;
+            EditorUtility.SetDirty(terrain);
+        }
+        return terrain.terrainData;
+    }
+
+    private static float SculptWalkableValleyAndPaths(Terrain terrain, TerrainData td, Vector3 pondCenter, float pondRx, float pondRz)
+    {
+        if (td == null) return 1.0f;
+
+        int res = td.heightmapResolution;
+        float[,] heights = td.GetHeights(0, 0, res, res);
+        Vector3 tPos = terrain.transform.position;
+        Vector3 tSize = td.size;
+
+        float valleyWorldY = 1.15f;
+        float pondBedWorldY = 0.42f;
+        float heartHillWorldY = 3.2f;
+
+        Vector2 spawnXZ = new Vector2(39.5f, 28.5f);
+        Vector2 pondXZ = new Vector2(pondCenter.x, pondCenter.z);
+        Vector2 binsXZ = new Vector2(34.5f, 22.0f);
+        Vector2 bridgeXZ = new Vector2(16.8f, 24.0f);
+        Vector2 heartXZ = new Vector2(11.5f, 24.0f);
+
+        for (int zIdx = 0; zIdx < res; zIdx++)
+        {
+            float wz = tPos.z + ((float)zIdx / (res - 1)) * tSize.z;
+            for (int xIdx = 0; xIdx < res; xIdx++)
+            {
+                float wx = tPos.x + ((float)xIdx / (res - 1)) * tSize.x;
+                Vector2 p = new Vector2(wx, wz);
+
+                float currentWorldY = tPos.y + heights[zIdx, xIdx] * tSize.y;
+                float targetWorldY = currentWorldY;
+
+                float pondNormDist = Mathf.Sqrt(
+                    Mathf.Pow((wx - pondXZ.x) / (pondRx * 1.02f), 2f) +
+                    Mathf.Pow((wz - pondXZ.y) / (pondRz * 1.02f), 2f)
+                );
+
+                float shoreDist = Mathf.Sqrt(
+                    Mathf.Pow((wx - pondXZ.x) / (pondRx + 5.2f), 2f) +
+                    Mathf.Pow((wz - pondXZ.y) / (pondRz + 5.2f), 2f)
+                );
+
+                float dPath1 = DistanceToSegment(p, spawnXZ, pondXZ + new Vector2(5.5f, 1.5f));
+                float dPath2 = DistanceToSegment(p, spawnXZ, binsXZ);
+                float dPath3 = DistanceToSegment(p, pondXZ + new Vector2(-5.0f, 0f), bridgeXZ);
+                float dPath4 = DistanceToSegment(p, bridgeXZ, heartXZ);
+
+                float pathInfluence = 0f;
+                pathInfluence = Mathf.Max(pathInfluence, SmoothMask(dPath1, 3.2f, 6.0f));
+                pathInfluence = Mathf.Max(pathInfluence, SmoothMask(dPath2, 3.5f, 6.2f));
+                pathInfluence = Mathf.Max(pathInfluence, SmoothMask(dPath3, 3.0f, 5.5f));
+                pathInfluence = Mathf.Max(pathInfluence, SmoothMask(shoreDist, 0.72f, 1.08f));
+
+                if (pondNormDist < 1.08f)
+                {
+                    float basinT = Mathf.Clamp01(1f - pondNormDist / 1.05f);
+                    float basinY = Mathf.Lerp(valleyWorldY, pondBedWorldY, Mathf.SmoothStep(0f, 1f, basinT));
+                    float mask = SmoothMask(pondNormDist, 0.85f, 1.15f);
+                    targetWorldY = Mathf.Lerp(currentWorldY, basinY, mask);
+                }
+                else if (pathInfluence > 0.001f)
+                {
+                    targetWorldY = Mathf.Lerp(currentWorldY, valleyWorldY, pathInfluence);
+                }
+
+                float dHeart = Vector2.Distance(p, heartXZ);
+                if (dHeart < 7.5f)
+                {
+                    float hMask = SmoothMask(dHeart, 3.2f, 7.5f);
+                    targetWorldY = Mathf.Lerp(targetWorldY, heartHillWorldY, hMask);
+                }
+                else if (dPath4 < 4.5f)
+                {
+                    float rampT = Mathf.Clamp01(Vector2.Distance(p, bridgeXZ) / Vector2.Distance(bridgeXZ, heartXZ));
+                    float rampY = Mathf.Lerp(valleyWorldY, heartHillWorldY, rampT);
+                    float rMask = SmoothMask(dPath4, 2.2f, 4.5f);
+                    targetWorldY = Mathf.Lerp(targetWorldY, rampY, rMask);
+                }
+
+                heights[zIdx, xIdx] = Mathf.Clamp01((targetWorldY - tPos.y) / tSize.y);
+            }
+        }
+
+        td.SetHeights(0, 0, heights);
+        EditorUtility.SetDirty(td);
+        return valleyWorldY;
+    }
+
+    private static float SmoothMask(float dist, float innerR, float outerR)
+    {
+        if (dist <= innerR) return 1f;
+        if (dist >= outerR) return 0f;
+        float t = (dist - innerR) / (outerR - innerR);
+        return 1f - Mathf.SmoothStep(0f, 1f, t);
+    }
+
+    private static float DistanceToSegment(Vector2 p, Vector2 a, Vector2 b)
+    {
+        Vector2 ab = b - a;
+        float lenSq = ab.sqrMagnitude;
+        if (lenSq < 0.0001f) return Vector2.Distance(p, a);
+        float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / lenSq);
+        return Vector2.Distance(p, a + ab * t);
+    }
+
+    private static GameObject SetupPlayer(Terrain terrain, Vector3 pondCenter)
     {
         GameObject player = GameObject.FindGameObjectWithTag("Player");
         if (player == null)
@@ -155,35 +294,32 @@ public static class WhisperWoods60Builder
 
         player.tag = "Player";
 
-        // Ensure CharacterController is properly configured
         CharacterController cc = player.GetComponent<CharacterController>();
-        if (cc == null)
-            cc = player.AddComponent<CharacterController>();
+        if (cc == null) cc = player.AddComponent<CharacterController>();
         cc.height = 1.8f;
-        cc.radius = 0.3f;
+        cc.radius = 0.28f;
         cc.center = new Vector3(0f, 0.9f, 0f);
-        cc.stepOffset = 0.35f;
-        cc.slopeLimit = 45f;
+        cc.stepOffset = 0.50f;
+        cc.slopeLimit = 50f;
 
-        // Add CapsuleCollider (isTrigger = true so it coexists cleanly with CharacterController
-        // without fighting movement physics while visibly providing a Player Collider & trigger volume)
         CapsuleCollider cap = player.GetComponent<CapsuleCollider>();
-        if (cap == null)
-            cap = player.AddComponent<CapsuleCollider>();
+        if (cap == null) cap = player.AddComponent<CapsuleCollider>();
         cap.isTrigger = true;
         cap.height = 1.8f;
         cap.radius = 0.35f;
         cap.center = new Vector3(0f, 0.9f, 0f);
 
-        // Snap Player cleanly to Terrain height at its position
-        Vector3 pPos = player.transform.position;
-        pPos.y = SampleY(terrain, pPos.x, pPos.z) + 0.05f;
-        player.transform.position = pPos;
+        Vector3 spawnPos = new Vector3(39.5f, 0f, 28.5f);
+        spawnPos.y = SampleY(terrain, spawnPos.x, spawnPos.z) + 0.06f;
+        player.transform.position = spawnPos;
 
-        // Add PlayerInteraction & Carry Anchor
+        Vector3 lookDir = pondCenter - spawnPos;
+        lookDir.y = 0f;
+        if (lookDir.sqrMagnitude > 0.01f)
+            player.transform.rotation = Quaternion.LookRotation(lookDir.normalized);
+
         PlayerInteraction pi = player.GetComponent<PlayerInteraction>();
-        if (pi == null)
-            pi = player.AddComponent<PlayerInteraction>();
+        if (pi == null) pi = player.AddComponent<PlayerInteraction>();
         pi.interactionRange = 3.2f;
 
         Transform carry = player.transform.Find("CarryAnchor");
@@ -200,16 +336,38 @@ public static class WhisperWoods60Builder
         return player;
     }
 
-    // -------------------------------------------------------------------------
-    // 2. EXISTING TREES COLLIDERS & SUNKEN ROCK_1 FIX
-    // -------------------------------------------------------------------------
-    private static void SetupExistingTreesAndRocks(Terrain terrain)
+    private static void SetupCamera(GameObject playerObj)
     {
-        // Fix Rock_1 which was sitting at y = -20.2 in Level1.unity
+        GameObject cmCam = GameObject.Find("CinemachineCamera");
+        if (cmCam == null) return;
+
+        foreach (var mb in cmCam.GetComponents<MonoBehaviour>())
+        {
+            if (mb == null) continue;
+            string tName = mb.GetType().Name;
+            if (tName == "CinemachineFollow" || tName == "CinemachineRotationComposer")
+                mb.enabled = false;
+        }
+
+        WhisperCameraController camCtrl = cmCam.GetComponent<WhisperCameraController>();
+        if (camCtrl == null)
+            camCtrl = cmCam.AddComponent<WhisperCameraController>();
+
+        camCtrl.target = playerObj != null ? playerObj.transform : null;
+        camCtrl.targetOffset = new Vector3(0f, 1.3f, 0f);
+        camCtrl.distance = 6.2f;
+        camCtrl.yaw = -108f;
+        camCtrl.pitch = 21f;
+        camCtrl.followSmooth = 10f;
+
+        EditorUtility.SetDirty(cmCam);
+    }
+
+    private static void SetupExistingTreesAndRocks(Terrain terrain, Vector3 pondCenter)
+    {
         GameObject rock1 = GameObject.Find("Rock_1");
         if (rock1 != null)
         {
-            // Detach tree child if nested awkwardly, or place Rock_1 nicely near pond
             Transform[] children = new Transform[rock1.transform.childCount];
             for (int i = 0; i < rock1.transform.childCount; i++)
                 children[i] = rock1.transform.GetChild(i);
@@ -225,17 +383,16 @@ public static class WhisperWoods60Builder
                 }
             }
 
-            Vector3 rp = new Vector3(19.6f, 0f, 20.5f);
-            rp.y = SampleY(terrain, rp.x, rp.z) + 0.1f;
+            Vector3 rp = new Vector3(19.6f, 0f, 19.5f);
+            rp.y = SampleY(terrain, rp.x, rp.z) + 0.08f;
             rock1.transform.position = rp;
-            rock1.transform.localScale = new Vector3(1.6f, 0.85f, 1.3f);
+            rock1.transform.localScale = new Vector3(1.5f, 0.7f, 1.2f);
             MeshFilter mf = rock1.GetComponent<MeshFilter>();
             if (mf != null)
-                mf.sharedMesh = CreateOrLoadStoneMesh("Assets/Models/PondStone_0.asset", 42, 0.7f);
+                mf.sharedMesh = CreateOrLoadStoneMesh("Assets/Models/PondStone_0.asset", 42, 0.65f);
             EditorUtility.SetDirty(rock1);
         }
 
-        // Ensure trees have trunk CapsuleColliders so player collides naturally with trunks
         foreach (GameObject go in Object.FindObjectsByType<GameObject>())
         {
             if (go.scene.name != "Level1") continue;
@@ -243,37 +400,35 @@ public static class WhisperWoods60Builder
             string n = go.name.ToLower();
             if (n.StartsWith("ash") || n.StartsWith("tree"))
             {
+                Vector3 tp = go.transform.position;
+                float distToPond = Vector2.Distance(new Vector2(tp.x, tp.z), new Vector2(pondCenter.x, pondCenter.z));
+                if (distToPond < 7.5f)
+                {
+                    Vector2 outDir = (new Vector2(tp.x, tp.z) - new Vector2(pondCenter.x, pondCenter.z)).normalized;
+                    if (outDir.sqrMagnitude < 0.01f) outDir = Vector2.up;
+                    tp.x = pondCenter.x + outDir.x * 11.5f;
+                    tp.z = pondCenter.z + outDir.y * 11.5f;
+                }
+
+                tp.y = SampleY(terrain, tp.x, tp.z);
+                go.transform.position = tp;
+
                 if (go.GetComponentInChildren<Collider>() == null)
                 {
                     CapsuleCollider trunkCol = go.AddComponent<CapsuleCollider>();
                     trunkCol.center = new Vector3(0f, 1.8f, 0f);
                     trunkCol.radius = 0.42f;
                     trunkCol.height = 4.0f;
-                    EditorUtility.SetDirty(go);
                 }
+                EditorUtility.SetDirty(go);
             }
         }
     }
 
-    // -------------------------------------------------------------------------
-    // 3. REALISTIC POND (SimpleWaterURP + PondBed + Shore Rim + Sludge + VFX)
-    // -------------------------------------------------------------------------
-    private static PondEnvironment BuildRealisticPond(Terrain terrain, Vector3 center, float radiusX, float radiusZ, Texture2D foamTex)
+    private static PondEnvironment BuildRealisticPond(Terrain terrain, Vector3 center, float radiusX, float radiusZ, float valleyY, Texture2D foamTex)
     {
-        // Sample terrain around perimeter to pick a clean water surface height
-        float centerY = SampleY(terrain, center.x, center.z);
-        float sumEdgeY = 0f;
-        for (int i = 0; i < 12; i++)
-        {
-            float ang = i * Mathf.PI * 2f / 12f;
-            float sx = center.x + Mathf.Cos(ang) * radiusX;
-            float sz = center.z + Mathf.Sin(ang) * radiusZ;
-            sumEdgeY += SampleY(terrain, sx, sz);
-        }
-        float avgEdgeY = sumEdgeY / 12f;
-        float waterSurfaceY = Mathf.Max(centerY + 0.22f, avgEdgeY + 0.14f);
+        float waterSurfaceY = valleyY + 0.04f;
 
-        // Find or create Pond GameObject
         GameObject pondObj = GameObject.Find("Pond");
         if (pondObj == null)
             pondObj = new GameObject("Pond");
@@ -283,8 +438,7 @@ public static class WhisperWoods60Builder
         pondObj.transform.rotation = Quaternion.identity;
         pondObj.transform.localScale = Vector3.one;
 
-        // Generate subdivided circular water mesh so vertex waves & UV ripples look smooth
-        Mesh waterMesh = CreateOrLoadWaterDiskMesh("Assets/Models/PondWaterMesh.asset", radiusX, radiusZ, 36, 12);
+        Mesh waterMesh = CreateOrLoadWaterDiskMesh("Assets/Models/PondWaterMesh.asset", radiusX, radiusZ, 40, 14);
         MeshFilter pondMF = pondObj.GetComponent<MeshFilter>();
         if (pondMF == null) pondMF = pondObj.AddComponent<MeshFilter>();
         pondMF.sharedMesh = waterMesh;
@@ -296,31 +450,39 @@ public static class WhisperWoods60Builder
         pondMR.sharedMaterial = waterMat;
         pondMR.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
-        // Build sunken concave PondBed beneath the water surface so SimpleWaterURP depth works realistically!
         GameObject bedObj = new GameObject("PondBed");
         bedObj.transform.position = new Vector3(center.x, waterSurfaceY, center.z);
-        Mesh bedMesh = CreateOrLoadPondBedMesh("Assets/Models/PondBedMesh.asset", radiusX * 1.08f, radiusZ * 1.08f, 36, 10, depth: 0.72f);
+        Mesh bedMesh = CreateOrLoadPondBedMesh("Assets/Models/PondBedMesh.asset", radiusX * 1.05f, radiusZ * 1.05f, 40, 10, depth: 0.72f);
         bedObj.AddComponent<MeshFilter>().sharedMesh = bedMesh;
         MeshRenderer bedMR = bedObj.AddComponent<MeshRenderer>();
-        Material bedMat = CreateOrUpdateLitMaterial("Assets/Materials/PondBedMat.mat", new Color(0.24f, 0.21f, 0.16f), 0.15f, 0f);
+        Material bedMat = CreateOrUpdateLitMaterial("Assets/Materials/PondBedMat.mat", new Color(0.28f, 0.25f, 0.19f), 0.15f, 0f);
         bedMR.sharedMaterial = bedMat;
-        MeshCollider bedCol = bedObj.AddComponent<MeshCollider>();
-        bedCol.sharedMesh = bedMesh;
+        bedObj.AddComponent<MeshCollider>().sharedMesh = bedMesh;
 
-        // Build natural earthy/mossy raised shoreline bank around the water edge
-        GameObject rimObj = new GameObject("PondMudRim");
-        rimObj.transform.position = new Vector3(center.x, waterSurfaceY - 0.08f, center.z);
-        Mesh rimMesh = CreateOrLoadShoreRimMesh("Assets/Models/PondShoreRimMesh.asset", radiusX * 0.92f, radiusZ * 0.92f, radiusX * 1.24f, radiusZ * 1.24f, 40, terrain, center, waterSurfaceY);
-        rimObj.AddComponent<MeshFilter>().sharedMesh = rimMesh;
-        MeshRenderer rimMR = rimObj.AddComponent<MeshRenderer>();
-        Material rimMat = CreateOrUpdateLitMaterial("Assets/Materials/PondShoreMat.mat", new Color(0.29f, 0.34f, 0.18f), 0.2f, 0f);
-        rimMR.sharedMaterial = rimMat;
-        rimObj.AddComponent<MeshCollider>().sharedMesh = rimMesh;
+        GameObject underwaterStones = new GameObject("PondUnderwaterStones");
+        underwaterStones.transform.position = new Vector3(center.x, waterSurfaceY, center.z);
+        Mesh uMesh = CreateOrLoadStoneMesh("Assets/Models/PondStone_2.asset", 303, 0.50f);
+        Material uMat = CreateOrUpdateLitMaterial("Assets/Materials/PondWetRockMat.mat", new Color(0.35f, 0.38f, 0.35f), 0.45f, 0f);
+        System.Random rng = new System.Random(515);
+        for (int i = 0; i < 16; i++)
+        {
+            float ang = (float)rng.NextDouble() * Mathf.PI * 2f;
+            float r = 0.2f + (float)rng.NextDouble() * 0.65f;
+            float ux = Mathf.Cos(ang) * radiusX * r;
+            float uz = Mathf.Sin(ang) * radiusZ * r;
+            float uy = -0.68f * (1f - r * r) - 0.02f;
+            GameObject st = new GameObject($"UnderwaterRock_{i + 1}");
+            st.transform.SetParent(underwaterStones.transform, false);
+            st.transform.localPosition = new Vector3(ux, uy, uz);
+            st.transform.localScale = new Vector3(0.55f + (float)rng.NextDouble() * 0.5f, 0.25f, 0.5f + (float)rng.NextDouble() * 0.45f);
+            st.transform.localRotation = Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f);
+            st.AddComponent<MeshFilter>().sharedMesh = uMesh;
+            st.AddComponent<MeshRenderer>().sharedMaterial = uMat;
+        }
 
-        // Create floating Polluted Sludge / Algae patches that disappear progressively as waste is sorted
         GameObject sludgeGroup = new GameObject("PondSludgeGroup");
-        sludgeGroup.transform.position = new Vector3(center.x, waterSurfaceY + 0.02f, center.z);
-        Material sludgeMat = CreateOrUpdateLitMaterial("Assets/Materials/PondSludgeMat.mat", new Color(0.25f, 0.31f, 0.10f), 0.55f, 0f);
+        sludgeGroup.transform.position = new Vector3(center.x, waterSurfaceY + 0.015f, center.z);
+        Material sludgeMat = CreateOrUpdateLitMaterial("Assets/Materials/PondSludgeMat.mat", new Color(0.24f, 0.30f, 0.10f), 0.55f, 0f);
         Vector3[] sludgeOffsets =
         {
             new Vector3(-1.5f, 0f, 1.8f),
@@ -336,26 +498,24 @@ public static class WhisperWoods60Builder
             patch.name = $"AlgaePatch_{i + 1}";
             patch.transform.SetParent(sludgeGroup.transform, false);
             patch.transform.localPosition = sludgeOffsets[i];
-            patch.transform.localScale = new Vector3(1.3f + (i % 3) * 0.35f, 0.015f, 1.1f + ((i + 1) % 3) * 0.3f);
+            patch.transform.localScale = new Vector3(1.25f + (i % 3) * 0.3f, 0.012f, 1.05f + ((i + 1) % 3) * 0.28f);
             patch.transform.localRotation = Quaternion.Euler(0f, i * 47f, 0f);
             Object.DestroyImmediate(patch.GetComponent<Collider>());
             patch.GetComponent<MeshRenderer>().sharedMaterial = sludgeMat;
         }
 
-        // Magical Restoration Sparkle Particles
         GameObject sparkleObj = new GameObject("PondRestorationSparkles");
-        sparkleObj.transform.position = new Vector3(center.x, waterSurfaceY + 0.3f, center.z);
+        sparkleObj.transform.position = new Vector3(center.x, waterSurfaceY + 0.4f, center.z);
         ParticleSystem ps = sparkleObj.AddComponent<ParticleSystem>();
-        ConfigureSparkleParticles(ps, new Color(0.35f, 0.95f, 1f, 1f), radiusX * 0.7f, loop: false);
+        ConfigureSparkleParticles(ps, new Color(0.35f, 0.95f, 1f, 1f), radiusX * 0.75f, loop: false);
         ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
-        // Magical glow light when restored
         GameObject lightObj = new GameObject("PondMagicLight");
-        lightObj.transform.position = new Vector3(center.x, waterSurfaceY + 2.2f, center.z);
+        lightObj.transform.position = new Vector3(center.x, waterSurfaceY + 2.5f, center.z);
         Light pondLight = lightObj.AddComponent<Light>();
         pondLight.type = LightType.Point;
-        pondLight.color = new Color(0.42f, 0.92f, 1f);
-        pondLight.range = 14f;
+        pondLight.color = new Color(0.42f, 0.94f, 1f);
+        pondLight.range = 15f;
         pondLight.intensity = 0f;
 
         PondEnvironment pondEnv = pondObj.GetComponent<PondEnvironment>();
@@ -370,16 +530,74 @@ public static class WhisperWoods60Builder
         return pondEnv;
     }
 
+    private static void BuildPondWaterfall(Terrain terrain, Vector3 basePos, float valleyY)
+    {
+        GameObject wfRoot = new GameObject("PondWaterfall");
+        wfRoot.transform.position = new Vector3(basePos.x, valleyY, basePos.z);
+
+        Vector3 cliffCenter = new Vector3(basePos.x - 1.5f, valleyY + 0.9f, basePos.z + 3.6f);
+        Mesh rockMesh = CreateOrLoadStoneMesh("Assets/Models/PondStone_1.asset", 202, 0.75f);
+        Material rockMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/RockMat.mat");
+        if (rockMat == null)
+            rockMat = CreateOrUpdateLitMaterial("Assets/Materials/RockMat.mat", new Color(0.45f, 0.45f, 0.44f), 0.15f, 0f);
+
+        GameObject cliff = new GameObject("WaterfallCliff");
+        cliff.transform.SetParent(wfRoot.transform, false);
+        cliff.transform.position = cliffCenter;
+        cliff.transform.localScale = new Vector3(3.2f, 2.4f, 2.8f);
+        cliff.AddComponent<MeshFilter>().sharedMesh = rockMesh;
+        cliff.AddComponent<MeshRenderer>().sharedMaterial = rockMat;
+
+        Material streamMat = CreateOrUpdateEmissiveMaterial("Assets/Materials/WaterfallStreamMat.mat", new Color(0.45f, 0.88f, 0.96f, 0.85f), new Color(0.22f, 0.65f, 0.78f), transparent: true);
+        GameObject stream = CreatePart(PrimitiveType.Cube, "WaterStream", wfRoot.transform, Vector3.zero, Quaternion.identity, new Vector3(0.4f, 2.3f, 1.6f), streamMat);
+        stream.transform.position = cliffCenter + new Vector3(1.1f, 0.1f, -0.3f);
+        stream.transform.rotation = Quaternion.Euler(0f, 15f, -32f);
+
+        GameObject splashObj = new GameObject("WaterfallMist");
+        splashObj.transform.position = cliffCenter + new Vector3(1.8f, -0.7f, -0.5f);
+        ParticleSystem ps = splashObj.AddComponent<ParticleSystem>();
+        ConfigureSparkleParticles(ps, new Color(0.85f, 0.97f, 1f, 0.8f), 0.7f, loop: true);
+    }
+
+    private static GameObject BuildRestoredWildlife(Vector3 pondCenter, float valleyY)
+    {
+        GameObject wildlife = new GameObject("RestoredWildlife");
+        wildlife.transform.position = new Vector3(pondCenter.x, valleyY + 1.6f, pondCenter.z);
+
+        Material wingOrange = CreateOrUpdateEmissiveMaterial("Assets/Materials/ButterflyOrange.mat", new Color(1f, 0.55f, 0.12f), new Color(0.6f, 0.28f, 0.05f));
+        Material wingBlue = CreateOrUpdateEmissiveMaterial("Assets/Materials/ButterflyBlue.mat", new Color(0.25f, 0.78f, 1f), new Color(0.15f, 0.45f, 0.7f));
+        Material[] mats = { wingOrange, wingBlue };
+
+        Vector3[] offsets =
+        {
+            new Vector3(-1.8f, 0.1f, 1.5f),
+            new Vector3(2.2f, 0.4f, -1.0f),
+            new Vector3(0.5f, 0.2f, 2.4f),
+            new Vector3(-1.2f, 0.5f, -2.0f),
+            new Vector3(1.5f, 0.3f, 0.8f)
+        };
+
+        for (int i = 0; i < offsets.Length; i++)
+        {
+            GameObject b = new GameObject($"Butterfly_{i + 1}");
+            b.transform.SetParent(wildlife.transform, false);
+            b.transform.localPosition = offsets[i];
+            b.transform.localRotation = Quaternion.Euler(0f, i * 65f, 0f);
+            CreatePart(PrimitiveType.Cube, "WingL", b.transform, new Vector3(-0.08f, 0f, 0f), Quaternion.Euler(0f, 0f, 22f), new Vector3(0.16f, 0.02f, 0.22f), mats[i % mats.Length]);
+            CreatePart(PrimitiveType.Cube, "WingR", b.transform, new Vector3(0.08f, 0f, 0f), Quaternion.Euler(0f, 0f, -22f), new Vector3(0.16f, 0.02f, 0.22f), mats[i % mats.Length]);
+            b.AddComponent<GrassSway>().swaySpeed = 8f;
+        }
+
+        return wildlife;
+    }
+
     private static Material CreateOrUpdatePondWaterMaterial(Texture2D foamTex)
     {
         string matPath = "Assets/Materials/WhisperPondWaterMat.mat";
         Material mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
         Shader shader = Shader.Find("Custom/SimpleWaterURP");
         if (shader == null)
-        {
-            Debug.LogWarning("Custom/SimpleWaterURP not found; falling back to URP Lit.");
             shader = Shader.Find("Universal Render Pipeline/Lit");
-        }
 
         if (mat == null)
         {
@@ -392,22 +610,19 @@ public static class WhisperWoods60Builder
         }
 
         Texture2D normalMap = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Houidisoft technology/Simple water/Resources/Normals 1.png");
-
-        if (mat.HasProperty("_NormalMap") && normalMap != null)
-            mat.SetTexture("_NormalMap", normalMap);
-        if (mat.HasProperty("_FoamNoiseTex") && foamTex != null)
-            mat.SetTexture("_FoamNoiseTex", foamTex);
+        if (mat.HasProperty("_NormalMap") && normalMap != null) mat.SetTexture("_NormalMap", normalMap);
+        if (mat.HasProperty("_FoamNoiseTex") && foamTex != null) mat.SetTexture("_FoamNoiseTex", foamTex);
 
         if (mat.HasProperty("_WaveSpeed")) mat.SetFloat("_WaveSpeed", 1.1f);
-        if (mat.HasProperty("_WaveStrength")) mat.SetFloat("_WaveStrength", 0.035f);
+        if (mat.HasProperty("_WaveStrength")) mat.SetFloat("_WaveStrength", 0.03f);
         if (mat.HasProperty("_WaveScale")) mat.SetFloat("_WaveScale", 1.8f);
-        if (mat.HasProperty("_WaterDepth")) mat.SetFloat("_WaterDepth", 0.65f);
+        if (mat.HasProperty("_WaterDepth")) mat.SetFloat("_WaterDepth", 0.60f);
         if (mat.HasProperty("_NormalTiling")) mat.SetFloat("_NormalTiling", 4.5f);
-        if (mat.HasProperty("_NormalStrength")) mat.SetFloat("_NormalStrength", 0.25f);
+        if (mat.HasProperty("_NormalStrength")) mat.SetFloat("_NormalStrength", 0.28f);
         if (mat.HasProperty("_NormalSpeed")) mat.SetFloat("_NormalSpeed", 0.14f);
-        if (mat.HasProperty("_FresnelPower")) mat.SetFloat("_FresnelPower", 3.5f);
+        if (mat.HasProperty("_FresnelPower")) mat.SetFloat("_FresnelPower", 3.2f);
         if (mat.HasProperty("_ReflectionStrength")) mat.SetFloat("_ReflectionStrength", 0.45f);
-        if (mat.HasProperty("_FoamDistance")) mat.SetFloat("_FoamDistance", 0.35f);
+        if (mat.HasProperty("_FoamDistance")) mat.SetFloat("_FoamDistance", 0.38f);
         if (mat.HasProperty("_FoamTiling")) mat.SetFloat("_FoamTiling", 6.0f);
         if (mat.HasProperty("_FoamSpeed")) mat.SetFloat("_FoamSpeed", 0.12f);
         if (mat.HasProperty("_ShallowColor")) mat.SetColor("_ShallowColor", new Color(0.36f, 0.34f, 0.16f, 0.85f));
@@ -418,19 +633,16 @@ public static class WhisperWoods60Builder
         return mat;
     }
 
-    // -------------------------------------------------------------------------
-    // 4. NATURAL STONES AROUND THE POND
-    // -------------------------------------------------------------------------
-    private static void BuildPondStones(Terrain terrain, Vector3 center, float radiusX, float radiusZ)
+    private static void BuildPondStonesAndPath(Terrain terrain, Vector3 center, float radiusX, float radiusZ)
     {
         GameObject stonesRoot = new GameObject("PondStones");
 
         Mesh[] stoneMeshes = new Mesh[]
         {
-            CreateOrLoadStoneMesh("Assets/Models/PondStone_0.asset", 101, 0.65f),
-            CreateOrLoadStoneMesh("Assets/Models/PondStone_1.asset", 202, 0.78f),
-            CreateOrLoadStoneMesh("Assets/Models/PondStone_2.asset", 303, 0.55f),
-            CreateOrLoadStoneMesh("Assets/Models/PondStone_3.asset", 404, 0.85f)
+            CreateOrLoadStoneMesh("Assets/Models/PondStone_0.asset", 101, 0.55f),
+            CreateOrLoadStoneMesh("Assets/Models/PondStone_1.asset", 202, 0.60f),
+            CreateOrLoadStoneMesh("Assets/Models/PondStone_2.asset", 303, 0.48f),
+            CreateOrLoadStoneMesh("Assets/Models/PondStone_3.asset", 404, 0.62f)
         };
 
         Material rockLight = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/RockMat.mat");
@@ -441,59 +653,63 @@ public static class WhisperWoods60Builder
         Material[] rockMats = { rockLight, rockWet, rockMoss };
 
         System.Random rng = new System.Random(777);
-        int stoneCount = 34;
+        int stoneCount = 28;
 
         for (int i = 0; i < stoneCount; i++)
         {
-            float baseAngle = (float)i / stoneCount * Mathf.PI * 2f;
-            float angleJitter = (float)(rng.NextDouble() - 0.5) * 0.16f;
-            float angle = baseAngle + angleJitter;
+            float angle = ((float)i / stoneCount) * Mathf.PI * 2f + (float)(rng.NextDouble() - 0.5) * 0.12f;
 
-            float radialFactor = 1.02f + (float)rng.NextDouble() * 0.22f;
+            float deg = angle * Mathf.Rad2Deg;
+            if (Mathf.Abs(Mathf.DeltaAngle(deg, 0f)) < 22f || Mathf.Abs(Mathf.DeltaAngle(deg, 180f)) < 22f)
+                continue;
+
+            float radialFactor = 1.01f + (float)rng.NextDouble() * 0.14f;
             float x = center.x + Mathf.Cos(angle) * radiusX * radialFactor;
             float z = center.z + Mathf.Sin(angle) * radiusZ * radialFactor;
             float y = SampleY(terrain, x, z);
 
             GameObject stone = new GameObject($"PondStone_{i + 1}");
             stone.transform.SetParent(stonesRoot.transform);
-            stone.transform.position = new Vector3(x, y + 0.12f, z);
-            stone.transform.rotation = Quaternion.Euler(
-                (float)rng.NextDouble() * 25f - 12f,
-                (float)rng.NextDouble() * 360f,
-                (float)rng.NextDouble() * 25f - 12f
-            );
+            stone.transform.position = new Vector3(x, y + 0.05f, z);
+            stone.transform.rotation = Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f);
 
-            float sx = 0.55f + (float)rng.NextDouble() * 0.95f;
-            float sy = 0.35f + (float)rng.NextDouble() * 0.45f;
-            float sz = 0.55f + (float)rng.NextDouble() * 0.95f;
+            float sx = 0.48f + (float)rng.NextDouble() * 0.55f;
+            float sy = 0.22f + (float)rng.NextDouble() * 0.18f;
+            float sz = 0.48f + (float)rng.NextDouble() * 0.55f;
             stone.transform.localScale = new Vector3(sx, sy, sz);
 
-            Mesh chosenMesh = stoneMeshes[i % stoneMeshes.Length];
-            stone.AddComponent<MeshFilter>().sharedMesh = chosenMesh;
+            stone.AddComponent<MeshFilter>().sharedMesh = stoneMeshes[i % stoneMeshes.Length];
             stone.AddComponent<MeshRenderer>().sharedMaterial = rockMats[i % rockMats.Length];
+        }
 
-            SphereCollider col = stone.AddComponent<SphereCollider>();
-            col.radius = 0.48f;
-
-            // Add 1-2 smaller companion pebbles next to major boulders
-            if (i % 3 == 0)
-            {
-                GameObject pebble = new GameObject($"PondPebble_{i + 1}");
-                pebble.transform.SetParent(stonesRoot.transform);
-                float px = x + Mathf.Cos(angle + 0.3f) * 0.7f;
-                float pz = z + Mathf.Sin(angle + 0.3f) * 0.7f;
-                pebble.transform.position = new Vector3(px, SampleY(terrain, px, pz) + 0.06f, pz);
-                pebble.transform.rotation = Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f);
-                pebble.transform.localScale = new Vector3(0.32f, 0.2f, 0.28f);
-                pebble.AddComponent<MeshFilter>().sharedMesh = stoneMeshes[(i + 1) % stoneMeshes.Length];
-                pebble.AddComponent<MeshRenderer>().sharedMaterial = rockWet;
-            }
+        GameObject pathRoot = new GameObject("PondSteppingPath");
+        Vector2[] pathPoints =
+        {
+            new Vector2(38.0f, 27.6f),
+            new Vector2(36.4f, 26.8f),
+            new Vector2(34.8f, 25.9f),
+            new Vector2(33.2f, 25.2f),
+            new Vector2(31.8f, 24.6f),
+            new Vector2(18.6f, 24.0f),
+            new Vector2(16.8f, 24.0f),
+            new Vector2(14.8f, 24.0f),
+            new Vector2(13.0f, 24.0f)
+        };
+        for (int i = 0; i < pathPoints.Length; i++)
+        {
+            float px = pathPoints[i].x;
+            float pz = pathPoints[i].y;
+            float py = SampleY(terrain, px, pz);
+            GameObject step = new GameObject($"SteppingStone_{i + 1}");
+            step.transform.SetParent(pathRoot.transform);
+            step.transform.position = new Vector3(px, py + 0.02f, pz);
+            step.transform.rotation = Quaternion.Euler(0f, i * 37f, 0f);
+            step.transform.localScale = new Vector3(0.95f, 0.08f, 0.80f);
+            step.AddComponent<MeshFilter>().sharedMesh = stoneMeshes[i % stoneMeshes.Length];
+            step.AddComponent<MeshRenderer>().sharedMaterial = rockLight;
         }
     }
 
-    // -------------------------------------------------------------------------
-    // 5. GRASS & WILDFLOWERS AROUND THE POND (using ALP_Assets textures)
-    // -------------------------------------------------------------------------
     private static Renderer[] BuildPondGrassAndFlowers(Terrain terrain, Vector3 center, float radiusX, float radiusZ)
     {
         GameObject grassRoot = new GameObject("PondGrass");
@@ -515,25 +731,22 @@ public static class WhisperWoods60Builder
             Texture2D tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPaths[i]);
             if (tex != null)
             {
-                string matPath = $"Assets/Materials/PondGrassMat_{i}.mat";
-                Material gm = CreateOrUpdateAlphaClipGrassMaterial(matPath, tex);
+                Material gm = CreateOrUpdateAlphaClipGrassMaterial($"Assets/Materials/PondGrassMat_{i}.mat", tex);
                 grassMats.Add(gm);
             }
         }
 
         if (grassMats.Count == 0)
-        {
             grassMats.Add(CreateOrUpdateLitMaterial("Assets/Materials/FallbackGrassMat.mat", new Color(0.24f, 0.58f, 0.20f), 0.1f, 0f));
-        }
 
         List<Renderer> renderers = new List<Renderer>();
         System.Random rng = new System.Random(909);
-        int clumpCount = 86;
+        int clumpCount = 82;
 
         for (int i = 0; i < clumpCount; i++)
         {
             float angle = ((float)i / clumpCount) * Mathf.PI * 2f + (float)(rng.NextDouble() - 0.5) * 0.2f;
-            float ring = 1.08f + (float)rng.NextDouble() * 0.42f;
+            float ring = 1.07f + (float)rng.NextDouble() * 0.45f;
             float x = center.x + Mathf.Cos(angle) * radiusX * ring;
             float z = center.z + Mathf.Sin(angle) * radiusZ * ring;
             float y = SampleY(terrain, x, z);
@@ -542,8 +755,8 @@ public static class WhisperWoods60Builder
             tuft.transform.SetParent(grassRoot.transform);
             tuft.transform.position = new Vector3(x, y - 0.02f, z);
             tuft.transform.rotation = Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f);
-            float scale = 0.7f + (float)rng.NextDouble() * 0.65f;
-            tuft.transform.localScale = new Vector3(scale, scale * (0.85f + (float)rng.NextDouble() * 0.35f), scale);
+            float scale = 0.65f + (float)rng.NextDouble() * 0.55f;
+            tuft.transform.localScale = new Vector3(scale, scale * (0.8f + (float)rng.NextDouble() * 0.3f), scale);
 
             tuft.AddComponent<MeshFilter>().sharedMesh = clumpMesh;
             MeshRenderer mr = tuft.AddComponent<MeshRenderer>();
@@ -557,15 +770,12 @@ public static class WhisperWoods60Builder
         return renderers.ToArray();
     }
 
-    // -------------------------------------------------------------------------
-    // 6. LUMI – STYLIZED MAGICAL FOX COMPANION
-    // -------------------------------------------------------------------------
     private static LumiCompanion BuildLumiFox(Terrain terrain, GameObject playerObj)
     {
         GameObject lumi = new GameObject("Lumi");
         Vector3 spawnPos = playerObj != null
-            ? playerObj.transform.position + new Vector3(-1.7f, 0f, -1.3f)
-            : new Vector3(45.2f, 0f, 33.0f);
+            ? playerObj.transform.position + new Vector3(-1.4f, 0f, -1.5f)
+            : new Vector3(38.1f, 0f, 27.0f);
         spawnPos.y = SampleY(terrain, spawnPos.x, spawnPos.z);
         lumi.transform.position = spawnPos;
 
@@ -574,7 +784,6 @@ public static class WhisperWoods60Builder
         Material furDark = CreateOrUpdateLitMaterial("Assets/Materials/LumiFurDark.mat", new Color(0.14f, 0.11f, 0.10f), 0.35f, 0f);
         Material crystalMat = CreateOrUpdateEmissiveMaterial("Assets/Materials/LumiMagicGem.mat", new Color(0.2f, 0.95f, 1.0f), new Color(0.2f, 0.95f, 1.0f) * 2.2f);
 
-        // Trigger collider for [E] Talk to Lumi
         SphereCollider talkCol = lumi.AddComponent<SphereCollider>();
         talkCol.isTrigger = true;
         talkCol.center = new Vector3(0f, 0.45f, 0f);
@@ -583,16 +792,11 @@ public static class WhisperWoods60Builder
         GameObject bodyRoot = new GameObject("BodyRoot");
         bodyRoot.transform.SetParent(lumi.transform, false);
 
-        // Torso
         CreatePart(PrimitiveType.Capsule, "Torso", bodyRoot.transform, new Vector3(0f, 0.36f, 0f), Quaternion.Euler(90f, 0f, 0f), new Vector3(0.36f, 0.40f, 0.34f), furOrange);
-        // Fluffy Cream Chest Ruff
         CreatePart(PrimitiveType.Sphere, "ChestRuff", bodyRoot.transform, new Vector3(0f, 0.38f, 0.28f), Quaternion.identity, new Vector3(0.32f, 0.30f, 0.26f), furCream);
-        // Collar
         CreatePart(PrimitiveType.Cylinder, "MagicCollar", bodyRoot.transform, new Vector3(0f, 0.48f, 0.26f), Quaternion.Euler(55f, 0f, 0f), new Vector3(0.24f, 0.04f, 0.24f), furDark);
-        // Glowing Cyan Fox Gem on collar
         CreatePart(PrimitiveType.Sphere, "MagicGem", bodyRoot.transform, new Vector3(0f, 0.43f, 0.39f), Quaternion.identity, new Vector3(0.09f, 0.09f, 0.09f), crystalMat);
 
-        // Head Pivot
         GameObject headPivot = new GameObject("HeadPivot");
         headPivot.transform.SetParent(bodyRoot.transform, false);
         headPivot.transform.localPosition = new Vector3(0f, 0.56f, 0.32f);
@@ -600,26 +804,21 @@ public static class WhisperWoods60Builder
         CreatePart(PrimitiveType.Sphere, "Head", headPivot.transform, Vector3.zero, Quaternion.identity, new Vector3(0.34f, 0.30f, 0.34f), furOrange);
         CreatePart(PrimitiveType.Sphere, "CheekLeft", headPivot.transform, new Vector3(-0.12f, -0.04f, 0.06f), Quaternion.identity, new Vector3(0.16f, 0.14f, 0.16f), furCream);
         CreatePart(PrimitiveType.Sphere, "CheekRight", headPivot.transform, new Vector3(0.12f, -0.04f, 0.06f), Quaternion.identity, new Vector3(0.16f, 0.14f, 0.16f), furCream);
-        // Snout + Nose
         CreatePart(PrimitiveType.Capsule, "Snout", headPivot.transform, new Vector3(0f, -0.04f, 0.20f), Quaternion.Euler(90f, 0f, 0f), new Vector3(0.13f, 0.12f, 0.11f), furCream);
         CreatePart(PrimitiveType.Sphere, "Nose", headPivot.transform, new Vector3(0f, -0.02f, 0.31f), Quaternion.identity, new Vector3(0.055f, 0.045f, 0.055f), furDark);
-        // Eyes
         CreatePart(PrimitiveType.Sphere, "EyeLeft", headPivot.transform, new Vector3(-0.09f, 0.04f, 0.14f), Quaternion.identity, new Vector3(0.065f, 0.075f, 0.05f), furDark);
         CreatePart(PrimitiveType.Sphere, "EyeRight", headPivot.transform, new Vector3(0.09f, 0.04f, 0.14f), Quaternion.identity, new Vector3(0.065f, 0.075f, 0.05f), furDark);
-        // Pointed Fox Ears
         CreatePart(PrimitiveType.Cube, "EarLeft", headPivot.transform, new Vector3(-0.12f, 0.19f, -0.02f), Quaternion.Euler(0f, 0f, 16f), new Vector3(0.09f, 0.20f, 0.06f), furOrange);
         CreatePart(PrimitiveType.Cube, "EarTipLeft", headPivot.transform, new Vector3(-0.145f, 0.27f, -0.02f), Quaternion.Euler(0f, 0f, 16f), new Vector3(0.06f, 0.07f, 0.05f), furDark);
         CreatePart(PrimitiveType.Cube, "EarRight", headPivot.transform, new Vector3(0.12f, 0.19f, -0.02f), Quaternion.Euler(0f, 0f, -16f), new Vector3(0.09f, 0.20f, 0.06f), furOrange);
         CreatePart(PrimitiveType.Cube, "EarTipRight", headPivot.transform, new Vector3(0.145f, 0.27f, -0.02f), Quaternion.Euler(0f, 0f, -16f), new Vector3(0.06f, 0.07f, 0.05f), furDark);
 
-        // Fluffy Tail Pivot
         GameObject tailPivot = new GameObject("TailPivot");
         tailPivot.transform.SetParent(bodyRoot.transform, false);
         tailPivot.transform.localPosition = new Vector3(0f, 0.36f, -0.34f);
         CreatePart(PrimitiveType.Capsule, "TailBase", tailPivot.transform, new Vector3(0f, 0.08f, -0.22f), Quaternion.Euler(65f, 0f, 0f), new Vector3(0.20f, 0.28f, 0.20f), furOrange);
         CreatePart(PrimitiveType.Sphere, "TailTip", tailPivot.transform, new Vector3(0f, 0.18f, -0.44f), Quaternion.identity, new Vector3(0.18f, 0.18f, 0.22f), furCream);
 
-        // 4 Legs
         Transform[] legs = new Transform[4];
         Vector3[] legPositions =
         {
@@ -638,7 +837,6 @@ public static class WhisperWoods60Builder
             legs[i] = legPivot.transform;
         }
 
-        // Magic Aura Particles around Lumi
         GameObject auraObj = new GameObject("LumiMagicAura");
         auraObj.transform.SetParent(lumi.transform, false);
         auraObj.transform.localPosition = new Vector3(0f, 0.45f, 0f);
@@ -658,26 +856,23 @@ public static class WhisperWoods60Builder
         return comp;
     }
 
-    // -------------------------------------------------------------------------
-    // 7. TIKO – FRIENDLY TURTLE NPC BY THE POND
-    // -------------------------------------------------------------------------
-    private static TikoNPC BuildTikoTurtle(Terrain terrain, Vector3 pos, Vector3 pondCenter, float waterSurfaceY)
+    private static TikoNPC BuildTikoTurtle(Terrain terrain, Vector3 pos, Vector3 pondCenter, float minY)
     {
-        pos.y = Mathf.Max(SampleY(terrain, pos.x, pos.z), waterSurfaceY + 0.05f);
+        pos.y = Mathf.Max(SampleY(terrain, pos.x, pos.z), minY);
         GameObject tiko = new GameObject("Tiko");
         tiko.transform.position = pos;
         Vector3 lookDir = (pondCenter - pos);
         lookDir.y = 0f;
-        tiko.transform.rotation = Quaternion.LookRotation(-lookDir.normalized); // Facing toward approaching player
+        tiko.transform.rotation = Quaternion.LookRotation(-lookDir.normalized);
 
         SphereCollider col = tiko.AddComponent<SphereCollider>();
         col.isTrigger = true;
         col.center = new Vector3(0f, 0.3f, 0f);
-        col.radius = 0.9f;
+        col.radius = 0.95f;
 
-        Material shellMat = CreateOrUpdateLitMaterial("Assets/Materials/TikoShell.mat", new Color(0.32f, 0.25f, 0.14f), 0.35f, 0f);
+        Material shellMat = CreateOrUpdateLitMaterial("Assets/Materials/TikoShell.mat", new Color(0.28f, 0.32f, 0.16f), 0.35f, 0f);
         Material rimMat = CreateOrUpdateLitMaterial("Assets/Materials/TikoRim.mat", new Color(0.55f, 0.48f, 0.24f), 0.25f, 0f);
-        Material skinMat = CreateOrUpdateLitMaterial("Assets/Materials/TikoSkin.mat", new Color(0.28f, 0.66f, 0.30f), 0.25f, 0f);
+        Material skinMat = CreateOrUpdateLitMaterial("Assets/Materials/TikoSkin.mat", new Color(0.30f, 0.72f, 0.32f), 0.25f, 0f);
         Material darkMat = CreateOrUpdateLitMaterial("Assets/Materials/TikoEyes.mat", new Color(0.08f, 0.08f, 0.08f), 0.6f, 0f);
 
         CreatePart(PrimitiveType.Sphere, "ShellDome", tiko.transform, new Vector3(0f, 0.28f, 0f), Quaternion.identity, new Vector3(0.75f, 0.45f, 0.90f), shellMat);
@@ -690,7 +885,6 @@ public static class WhisperWoods60Builder
         CreatePart(PrimitiveType.Sphere, "EyeL", headPivot.transform, new Vector3(-0.09f, 0.10f, 0.22f), Quaternion.identity, new Vector3(0.06f, 0.06f, 0.06f), darkMat);
         CreatePart(PrimitiveType.Sphere, "EyeR", headPivot.transform, new Vector3(0.09f, 0.10f, 0.22f), Quaternion.identity, new Vector3(0.06f, 0.06f, 0.06f), darkMat);
 
-        // 4 Flippers
         CreatePart(PrimitiveType.Sphere, "FlipperFL", tiko.transform, new Vector3(-0.36f, 0.12f, 0.28f), Quaternion.Euler(0f, -25f, 0f), new Vector3(0.28f, 0.10f, 0.18f), skinMat);
         CreatePart(PrimitiveType.Sphere, "FlipperFR", tiko.transform, new Vector3(0.36f, 0.12f, 0.28f), Quaternion.Euler(0f, 25f, 0f), new Vector3(0.28f, 0.10f, 0.18f), skinMat);
         CreatePart(PrimitiveType.Sphere, "FlipperBL", tiko.transform, new Vector3(-0.34f, 0.12f, -0.28f), Quaternion.Euler(0f, 25f, 0f), new Vector3(0.24f, 0.10f, 0.16f), skinMat);
@@ -712,40 +906,38 @@ public static class WhisperWoods60Builder
         return npc;
     }
 
-    // -------------------------------------------------------------------------
-    // 8. 6 WASTE ITEMS AROUND THE POND
-    // -------------------------------------------------------------------------
     private static void BuildWasteItems(Terrain terrain, float waterSurfaceY)
     {
         GameObject wasteRoot = new GameObject("WasteItems");
 
         Material plasticBlue = CreateOrUpdateLitMaterial("Assets/Materials/WastePlasticBlue.mat", new Color(0.22f, 0.68f, 0.96f), 0.75f, 0.1f);
         Material plasticRed = CreateOrUpdateLitMaterial("Assets/Materials/WastePlasticRed.mat", new Color(0.92f, 0.25f, 0.25f), 0.65f, 0.1f);
-        Material paperWhite = CreateOrUpdateLitMaterial("Assets/Materials/WastePaper.mat", new Color(0.92f, 0.90f, 0.82f), 0.1f, 0f);
-        Material cardboard = CreateOrUpdateLitMaterial("Assets/Materials/WasteCardboard.mat", new Color(0.68f, 0.48f, 0.28f), 0.1f, 0f);
-        Material appleMat = CreateOrUpdateLitMaterial("Assets/Materials/WasteOrganicRed.mat", new Color(0.82f, 0.22f, 0.18f), 0.3f, 0f);
+        Material paperWhite = CreateOrUpdateLitMaterial("Assets/Materials/WastePaper.mat", new Color(0.94f, 0.92f, 0.84f), 0.1f, 0f);
+        Material cardboard = CreateOrUpdateLitMaterial("Assets/Materials/WasteCardboard.mat", new Color(0.72f, 0.50f, 0.28f), 0.1f, 0f);
+        Material appleMat = CreateOrUpdateLitMaterial("Assets/Materials/WasteOrganicRed.mat", new Color(0.85f, 0.22f, 0.18f), 0.3f, 0f);
         Material bananaMat = CreateOrUpdateLitMaterial("Assets/Materials/WasteOrganicYellow.mat", new Color(0.95f, 0.82f, 0.18f), 0.35f, 0f);
+        Material glowRingMat = CreateOrUpdateEmissiveMaterial("Assets/Materials/WasteBeaconMat.mat", new Color(1f, 0.9f, 0.3f, 0.5f), new Color(1f, 0.85f, 0.2f) * 1.5f, transparent: true);
 
         var items = new (string name, WasteType type, Vector2 xz, Material mat, PrimitiveType shape, Vector3 scale)[]
         {
-            ("Plastic Bottle", WasteType.Plastic, new Vector2(29.5f, 22.0f), plasticBlue, PrimitiveType.Cylinder, new Vector3(0.24f, 0.34f, 0.24f)),
-            ("Plastic Cup",    WasteType.Plastic, new Vector2(26.2f, 30.2f), plasticRed,  PrimitiveType.Cylinder, new Vector3(0.28f, 0.22f, 0.28f)),
-            ("Newspaper Roll", WasteType.Paper,   new Vector2(21.8f, 30.5f), paperWhite,  PrimitiveType.Cylinder, new Vector3(0.18f, 0.36f, 0.18f)),
-            ("Cardboard Box",  WasteType.Paper,   new Vector2(18.8f, 25.5f), cardboard,   PrimitiveType.Cube,     new Vector3(0.45f, 0.35f, 0.45f)),
-            ("Apple Core",     WasteType.Organic, new Vector2(20.0f, 18.6f), appleMat,    PrimitiveType.Sphere,   new Vector3(0.32f, 0.36f, 0.32f)),
-            ("Banana Peel",    WasteType.Organic, new Vector2(27.6f, 18.2f), bananaMat,   PrimitiveType.Capsule,  new Vector3(0.24f, 0.30f, 0.24f))
+            ("Plastic Bottle", WasteType.Plastic, new Vector2(28.5f, 22.8f), plasticBlue, PrimitiveType.Cylinder, new Vector3(0.26f, 0.36f, 0.26f)),
+            ("Plastic Cup",    WasteType.Plastic, new Vector2(26.5f, 29.8f), plasticRed,  PrimitiveType.Cylinder, new Vector3(0.30f, 0.24f, 0.30f)),
+            ("Newspaper Roll", WasteType.Paper,   new Vector2(22.0f, 30.2f), paperWhite,  PrimitiveType.Cylinder, new Vector3(0.20f, 0.38f, 0.20f)),
+            ("Cardboard Box",  WasteType.Paper,   new Vector2(19.2f, 26.2f), cardboard,   PrimitiveType.Cube,     new Vector3(0.48f, 0.38f, 0.48f)),
+            ("Apple Core",     WasteType.Organic, new Vector2(20.6f, 18.8f), appleMat,    PrimitiveType.Sphere,   new Vector3(0.34f, 0.38f, 0.34f)),
+            ("Banana Peel",    WasteType.Organic, new Vector2(27.8f, 18.6f), bananaMat,   PrimitiveType.Capsule,  new Vector3(0.26f, 0.32f, 0.26f))
         };
 
         foreach (var it in items)
         {
             GameObject go = new GameObject(it.name);
             go.transform.SetParent(wasteRoot.transform);
-            float y = Mathf.Max(SampleY(terrain, it.xz.x, it.xz.y), waterSurfaceY) + 0.25f;
+            float y = Mathf.Max(SampleY(terrain, it.xz.x, it.xz.y), waterSurfaceY) + 0.26f;
             go.transform.position = new Vector3(it.xz.x, y, it.xz.y);
 
             SphereCollider trigger = go.AddComponent<SphereCollider>();
             trigger.isTrigger = true;
-            trigger.radius = 0.75f;
+            trigger.radius = 0.85f;
 
             GameObject mesh = GameObject.CreatePrimitive(it.shape);
             mesh.name = "Model";
@@ -756,11 +948,10 @@ public static class WhisperWoods60Builder
             Object.DestroyImmediate(mesh.GetComponent<Collider>());
             mesh.GetComponent<MeshRenderer>().sharedMaterial = it.mat;
 
-            // Add bottle cap detail on Plastic Bottle
             if (it.name == "Plastic Bottle")
-            {
                 CreatePart(PrimitiveType.Cylinder, "Cap", mesh.transform, new Vector3(0f, 1.15f, 0f), Quaternion.identity, new Vector3(0.45f, 0.25f, 0.45f), plasticRed);
-            }
+
+            CreatePart(PrimitiveType.Cylinder, "GlowRing", go.transform, new Vector3(0f, -0.18f, 0f), Quaternion.identity, new Vector3(0.75f, 0.015f, 0.75f), glowRingMat);
 
             WasteItem wi = go.AddComponent<WasteItem>();
             wi.itemName = it.name;
@@ -768,9 +959,6 @@ public static class WhisperWoods60Builder
         }
     }
 
-    // -------------------------------------------------------------------------
-    // 9. 3 COLOR-CODED SORTING BINS
-    // -------------------------------------------------------------------------
     private static void BuildSortingBins(Terrain terrain)
     {
         GameObject binsRoot = new GameObject("SortingBins");
@@ -778,9 +966,9 @@ public static class WhisperWoods60Builder
 
         var bins = new (string label, WasteType type, Vector2 xz, Color color)[]
         {
-            ("PLASTIC", WasteType.Plastic, new Vector2(33.5f, 20.5f), new Color(0.18f, 0.56f, 0.94f)),
-            ("PAPER",   WasteType.Paper,   new Vector2(35.3f, 22.1f), new Color(0.95f, 0.76f, 0.18f)),
-            ("ORGANIC", WasteType.Organic, new Vector2(37.1f, 23.7f), new Color(0.24f, 0.75f, 0.32f))
+            ("PLASTIC", WasteType.Plastic, new Vector2(33.2f, 20.6f), new Color(0.18f, 0.56f, 0.94f)),
+            ("PAPER",   WasteType.Paper,   new Vector2(34.8f, 22.1f), new Color(0.95f, 0.76f, 0.18f)),
+            ("ORGANIC", WasteType.Organic, new Vector2(36.4f, 23.6f), new Color(0.24f, 0.75f, 0.32f))
         };
 
         Material lidMat = CreateOrUpdateLitMaterial("Assets/Materials/BinLidMat.mat", new Color(0.22f, 0.22f, 0.24f), 0.3f, 0.2f);
@@ -801,14 +989,13 @@ public static class WhisperWoods60Builder
             CreatePart(PrimitiveType.Cylinder, "Body", binObj.transform, new Vector3(0f, 0.55f, 0f), Quaternion.identity, new Vector3(0.85f, 0.55f, 0.85f), bodyMat);
             CreatePart(PrimitiveType.Cylinder, "Rim", binObj.transform, new Vector3(0f, 1.12f, 0f), Quaternion.identity, new Vector3(0.95f, 0.08f, 0.95f), lidMat);
 
-            // Floating 3D Label so children clearly know which bin is which
             GameObject labelObj = new GameObject("Label");
             labelObj.transform.SetParent(binObj.transform, false);
             labelObj.transform.localPosition = new Vector3(0f, 1.55f, 0f);
             TextMeshPro tmp = labelObj.AddComponent<TextMeshPro>();
             if (font != null) tmp.font = font;
             tmp.text = b.label;
-            tmp.fontSize = 3.2f;
+            tmp.fontSize = 3.4f;
             tmp.fontStyle = FontStyles.Bold;
             tmp.alignment = TextAlignmentOptions.Center;
             tmp.color = Color.white;
@@ -828,42 +1015,50 @@ public static class WhisperWoods60Builder
         }
     }
 
-    // -------------------------------------------------------------------------
-    // 10. FOREST GATE + HEART TREE TEASER & MAGIC CRYSTALS
-    // -------------------------------------------------------------------------
     private static ForestGate BuildForestGate(Terrain terrain)
     {
-        Vector3 gatePos = new Vector3(16.2f, 0f, 30.8f);
+        Vector3 gatePos = new Vector3(16.8f, 0f, 24.0f);
         gatePos.y = SampleY(terrain, gatePos.x, gatePos.z);
 
         GameObject root = new GameObject("ForestGateRoot");
         root.transform.position = gatePos;
-        root.transform.rotation = Quaternion.Euler(0f, -55f, 0f);
+        root.transform.rotation = Quaternion.Euler(0f, -90f, 0f);
 
-        Material woodMat = CreateOrUpdateLitMaterial("Assets/Materials/GateWoodMat.mat", new Color(0.38f, 0.24f, 0.12f), 0.2f, 0f);
-        Material barrierMat = CreateOrUpdateEmissiveMaterial("Assets/Materials/GateBarrierMat.mat", new Color(0.3f, 0.85f, 0.9f, 0.45f), new Color(0.2f, 0.7f, 0.85f) * 1.4f, transparent: true);
+        Material woodMat = CreateOrUpdateLitMaterial("Assets/Materials/GateWoodMat.mat", new Color(0.42f, 0.27f, 0.14f), 0.2f, 0f);
+        Material barrierMat = CreateOrUpdateEmissiveMaterial("Assets/Materials/GateBarrierMat.mat", new Color(0.25f, 0.88f, 0.95f, 0.25f), new Color(0.2f, 0.8f, 0.95f) * 1.2f, transparent: true);
+        Material lanternMat = CreateOrUpdateEmissiveMaterial("Assets/Materials/LanternGlowMat.mat", new Color(1f, 0.85f, 0.35f), new Color(1f, 0.78f, 0.25f) * 2.2f);
 
-        // Pillars & Arch
-        CreatePart(PrimitiveType.Cube, "LeftPillar", root.transform, new Vector3(-1.8f, 1.6f, 0f), Quaternion.identity, new Vector3(0.45f, 3.2f, 0.45f), woodMat, keepCollider: true);
-        CreatePart(PrimitiveType.Cube, "RightPillar", root.transform, new Vector3(1.8f, 1.6f, 0f), Quaternion.identity, new Vector3(0.45f, 3.2f, 0.45f), woodMat, keepCollider: true);
-        CreatePart(PrimitiveType.Cube, "TopArch", root.transform, new Vector3(0f, 3.25f, 0f), Quaternion.identity, new Vector3(4.3f, 0.45f, 0.55f), woodMat, keepCollider: true);
+        CreatePart(PrimitiveType.Cylinder, "LeftPost", root.transform, new Vector3(-1.8f, 1.4f, 0f), Quaternion.identity, new Vector3(0.28f, 1.4f, 0.28f), woodMat, keepCollider: true);
+        CreatePart(PrimitiveType.Cylinder, "RightPost", root.transform, new Vector3(1.8f, 1.4f, 0f), Quaternion.identity, new Vector3(0.28f, 1.4f, 0.28f), woodMat, keepCollider: true);
+        CreatePart(PrimitiveType.Cylinder, "TopBeam", root.transform, new Vector3(0f, 2.85f, 0f), Quaternion.Euler(0f, 0f, 90f), new Vector3(0.24f, 2.1f, 0.24f), woodMat, keepCollider: true);
 
-        // Swinging Gate Doors
+        for (int side = -1; side <= 1; side += 2)
+        {
+            CreatePart(PrimitiveType.Cylinder, $"FencePost_{side}", root.transform, new Vector3(side * 3.4f, 0.65f, 0f), Quaternion.identity, new Vector3(0.18f, 0.65f, 0.18f), woodMat);
+            CreatePart(PrimitiveType.Cube, $"FenceRailTop_{side}", root.transform, new Vector3(side * 2.6f, 0.95f, 0f), Quaternion.identity, new Vector3(1.6f, 0.10f, 0.08f), woodMat);
+            CreatePart(PrimitiveType.Cube, $"FenceRailMid_{side}", root.transform, new Vector3(side * 2.6f, 0.55f, 0f), Quaternion.identity, new Vector3(1.6f, 0.10f, 0.08f), woodMat);
+        }
+
+        CreatePart(PrimitiveType.Sphere, "LanternL", root.transform, new Vector3(-1.55f, 2.45f, 0f), Quaternion.identity, new Vector3(0.24f, 0.30f, 0.24f), lanternMat);
+        CreatePart(PrimitiveType.Sphere, "LanternR", root.transform, new Vector3(1.55f, 2.45f, 0f), Quaternion.identity, new Vector3(0.24f, 0.30f, 0.24f), lanternMat);
+
         GameObject leftPivot = new GameObject("LeftDoorPivot");
         leftPivot.transform.SetParent(root.transform, false);
-        leftPivot.transform.localPosition = new Vector3(-1.55f, 0f, 0f);
-        CreatePart(PrimitiveType.Cube, "LeftDoorLeaf", leftPivot.transform, new Vector3(0.75f, 1.2f, 0f), Quaternion.identity, new Vector3(1.5f, 2.3f, 0.18f), woodMat);
+        leftPivot.transform.localPosition = new Vector3(-1.6f, 0f, 0f);
+        CreatePart(PrimitiveType.Cube, "LeftDoorRail1", leftPivot.transform, new Vector3(0.75f, 0.95f, 0f), Quaternion.identity, new Vector3(1.45f, 0.12f, 0.10f), woodMat);
+        CreatePart(PrimitiveType.Cube, "LeftDoorRail2", leftPivot.transform, new Vector3(0.75f, 0.50f, 0f), Quaternion.identity, new Vector3(1.45f, 0.12f, 0.10f), woodMat);
 
         GameObject rightPivot = new GameObject("RightDoorPivot");
         rightPivot.transform.SetParent(root.transform, false);
-        rightPivot.transform.localPosition = new Vector3(1.55f, 0f, 0f);
-        CreatePart(PrimitiveType.Cube, "RightDoorLeaf", rightPivot.transform, new Vector3(-0.75f, 1.2f, 0f), Quaternion.identity, new Vector3(1.5f, 2.3f, 0.18f), woodMat);
+        rightPivot.transform.localPosition = new Vector3(1.6f, 0f, 0f);
+        CreatePart(PrimitiveType.Cube, "RightDoorRail1", rightPivot.transform, new Vector3(-0.75f, 0.95f, 0f), Quaternion.identity, new Vector3(1.45f, 0.12f, 0.10f), woodMat);
+        CreatePart(PrimitiveType.Cube, "RightDoorRail2", rightPivot.transform, new Vector3(-0.75f, 0.50f, 0f), Quaternion.identity, new Vector3(1.45f, 0.12f, 0.10f), woodMat);
 
-        GameObject barrier = CreatePart(PrimitiveType.Cube, "MagicBarrier", root.transform, new Vector3(0f, 1.5f, 0f), Quaternion.identity, new Vector3(3.1f, 2.8f, 0.12f), barrierMat);
+        GameObject barrier = CreatePart(PrimitiveType.Cube, "MagicBarrier", root.transform, new Vector3(0f, 1.4f, 0f), Quaternion.identity, new Vector3(3.1f, 2.5f, 0.06f), barrierMat);
 
         BoxCollider blockCol = root.AddComponent<BoxCollider>();
-        blockCol.center = new Vector3(0f, 1.5f, 0f);
-        blockCol.size = new Vector3(3.3f, 3.0f, 0.5f);
+        blockCol.center = new Vector3(0f, 1.4f, 0f);
+        blockCol.size = new Vector3(3.3f, 2.8f, 0.5f);
 
         ForestGate fg = root.AddComponent<ForestGate>();
         fg.leftDoor = leftPivot.transform;
@@ -873,63 +1068,75 @@ public static class WhisperWoods60Builder
         return fg;
     }
 
-    private static GameObject BuildHeartTreeAndCrystals(Terrain terrain)
+    private static GameObject BuildHeartTreeAndCrystals(Terrain terrain, Vector3 pondCenter)
     {
         GameObject area = new GameObject("HeartTreeArea");
-        Vector3 treePos = new Vector3(10.5f, 0f, 34.0f);
+        Vector3 treePos = new Vector3(11.0f, 0f, 24.0f);
         treePos.y = SampleY(terrain, treePos.x, treePos.z);
 
         GameObject greatTreePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Realistic Tree/Prefabs/URP/Ash/The Great Ash Tree.prefab");
         if (greatTreePrefab != null)
         {
             GameObject heartTree = (GameObject)PrefabUtility.InstantiatePrefab(greatTreePrefab);
-            heartTree.name = "HeartTree_Preview";
+            heartTree.name = "HeartTree_Main";
             heartTree.transform.SetParent(area.transform, true);
             heartTree.transform.position = treePos;
-            heartTree.transform.localScale = Vector3.one * 0.85f;
+            heartTree.transform.localScale = Vector3.one * 1.35f;
         }
 
-        GameObject treeLightObj = new GameObject("HeartTreeGlow");
+        GameObject heartObj = new GameObject("GlowingHeartEmblem");
+        heartObj.transform.SetParent(area.transform, false);
+        heartObj.transform.position = treePos + new Vector3(0.65f, 2.8f, 0f);
+        heartObj.transform.rotation = Quaternion.Euler(0f, 90f, 0f);
+
+        Material heartMat = CreateOrUpdateEmissiveMaterial("Assets/Materials/HeartTreeGlowMat.mat", new Color(1.0f, 0.88f, 0.35f), new Color(1.0f, 0.78f, 0.22f) * 3.0f);
+        CreatePart(PrimitiveType.Sphere, "HeartLobeL", heartObj.transform, new Vector3(-0.32f, 0.25f, 0f), Quaternion.identity, new Vector3(0.70f, 0.70f, 0.35f), heartMat);
+        CreatePart(PrimitiveType.Sphere, "HeartLobeR", heartObj.transform, new Vector3(0.32f, 0.25f, 0f), Quaternion.identity, new Vector3(0.70f, 0.70f, 0.35f), heartMat);
+        CreatePart(PrimitiveType.Cube, "HeartTip", heartObj.transform, new Vector3(0f, -0.15f, 0f), Quaternion.Euler(0f, 0f, 45f), new Vector3(0.75f, 0.75f, 0.32f), heartMat);
+
+        GameObject treeLightObj = new GameObject("HeartTreeGlowLight");
         treeLightObj.transform.SetParent(area.transform, false);
-        treeLightObj.transform.position = treePos + Vector3.up * 3.5f;
+        treeLightObj.transform.position = treePos + new Vector3(1.5f, 3.8f, 0f);
         Light hl = treeLightObj.AddComponent<Light>();
         hl.type = LightType.Point;
-        hl.color = new Color(1.0f, 0.85f, 0.35f);
-        hl.range = 12f;
-        hl.intensity = 2.5f;
+        hl.color = new Color(1.0f, 0.84f, 0.32f);
+        hl.range = 20f;
+        hl.intensity = 5.0f;
 
-        // Reward Magic Crystals unlocked when Pond is Restored
+        GameObject treeSparkles = new GameObject("HeartTreeFireflies");
+        treeSparkles.transform.SetParent(area.transform, false);
+        treeSparkles.transform.position = treePos + Vector3.up * 3.2f;
+        ParticleSystem ps = treeSparkles.AddComponent<ParticleSystem>();
+        ConfigureSparkleParticles(ps, new Color(1.0f, 0.9f, 0.4f, 0.9f), 2.8f, loop: true);
+
         GameObject crystalsRoot = new GameObject("RewardCrystalsRoot");
-        Material crystalMat = CreateOrUpdateEmissiveMaterial("Assets/Materials/MagicCrystalMat.mat", new Color(0.25f, 0.92f, 1.0f), new Color(0.25f, 0.92f, 1.0f) * 2.0f);
+        Material crystalMat = CreateOrUpdateEmissiveMaterial("Assets/Materials/MagicCrystalMat.mat", new Color(0.25f, 0.92f, 1.0f), new Color(0.25f, 0.92f, 1.0f) * 2.2f);
 
         Vector2[] crystalSpots =
         {
-            new Vector2(14.5f, 31.8f),
-            new Vector2(12.8f, 32.8f),
-            new Vector2(11.6f, 31.5f)
+            new Vector2(15.2f, 24.0f),
+            new Vector2(13.8f, 23.2f),
+            new Vector2(13.5f, 25.0f)
         };
 
         for (int i = 0; i < crystalSpots.Length; i++)
         {
             GameObject crystal = new GameObject($"MagicCrystal_{i + 1}");
             crystal.transform.SetParent(crystalsRoot.transform);
-            float cy = SampleY(terrain, crystalSpots[i].x, crystalSpots[i].y) + 0.9f;
+            float cy = SampleY(terrain, crystalSpots[i].x, crystalSpots[i].y) + 0.95f;
             crystal.transform.position = new Vector3(crystalSpots[i].x, cy, crystalSpots[i].y);
 
             SphereCollider col = crystal.AddComponent<SphereCollider>();
             col.isTrigger = true;
-            col.radius = 0.8f;
+            col.radius = 0.85f;
 
-            CreatePart(PrimitiveType.Cube, "CrystalCore", crystal.transform, Vector3.zero, Quaternion.Euler(45f, 0f, 45f), new Vector3(0.4f, 0.65f, 0.4f), crystalMat);
+            CreatePart(PrimitiveType.Cube, "CrystalCore", crystal.transform, Vector3.zero, Quaternion.Euler(45f, 0f, 45f), new Vector3(0.45f, 0.75f, 0.45f), crystalMat);
             crystal.AddComponent<MagicCrystal>();
         }
 
         return crystalsRoot;
     }
 
-    // -------------------------------------------------------------------------
-    // 11. AUDIO FEEDBACK MANAGER, HUD CANVAS & GAME MANAGER
-    // -------------------------------------------------------------------------
     private static AudioFeedbackManager BuildAudioManager()
     {
         GameObject go = new GameObject("AudioFeedbackManager");
@@ -980,7 +1187,6 @@ public static class WhisperWoods60Builder
         canvasObj.AddComponent<GraphicRaycaster>();
         WhisperWoodsHUD hud = canvasObj.AddComponent<WhisperWoodsHUD>();
 
-        // Ensure EventSystem exists in Level1 so Pause UI buttons are clickable!
         if (Object.FindAnyObjectByType<UnityEngine.EventSystems.EventSystem>() == null)
         {
             GameObject es = new GameObject("EventSystem");
@@ -988,9 +1194,7 @@ public static class WhisperWoods60Builder
             es.AddComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>();
         }
 
-        // --- TOP-LEFT STATS PANEL ---
         GameObject statsPanel = CreateUIPanel("StatsPanel", canvasObj.transform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(24f, -24f), new Vector2(390f, 155f), new Color(0.10f, 0.16f, 0.12f, 0.85f));
-
         TMP_Text healthTxt = CreateUIText("HealthText", statsPanel.transform, font, "Forest Health: 25%", 22, new Vector2(18f, -18f), new Vector2(350f, 32f), TextAlignmentOptions.Left, Color.white);
         Slider healthSlider = CreateUIHealthBar(statsPanel.transform, new Vector2(18f, -54f), new Vector2(350f, 22f), out Image fillImg);
         TMP_Text xpTxt = CreateUIText("XPText", statsPanel.transform, font, "XP: 0", 22, new Vector2(18f, -92f), new Vector2(160f, 32f), TextAlignmentOptions.Left, new Color(1f, 0.88f, 0.35f));
@@ -1002,7 +1206,6 @@ public static class WhisperWoods60Builder
         hud.xpText = xpTxt;
         hud.crystalsText = crystalsTxt;
 
-        // --- HELD ITEM BADGE ---
         GameObject heldPanel = CreateUIPanel("HeldItemPanel", canvasObj.transform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(24f, -195f), new Vector2(390f, 54f), new Color(0.14f, 0.22f, 0.28f, 0.92f));
         GameObject badgeObj = CreateUIPanel("HeldBadge", heldPanel.transform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(14f, 0f), new Vector2(24f, 24f), Color.cyan);
         badgeObj.GetComponent<RectTransform>().pivot = new Vector2(0f, 0.5f);
@@ -1011,24 +1214,20 @@ public static class WhisperWoods60Builder
         hud.heldItemBadge = badgeObj.GetComponent<Image>();
         hud.heldItemText = heldTxt;
 
-        // --- TOP-RIGHT MISSION OBJECTIVE PANEL ---
         GameObject objPanel = CreateUIPanel("ObjectivePanel", canvasObj.transform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-24f, -24f), new Vector2(500f, 125f), new Color(0.10f, 0.16f, 0.12f, 0.85f));
         CreateUIText("ObjHeader", objPanel.transform, font, "MISSION OBJECTIVE", 18, new Vector2(18f, -14f), new Vector2(460f, 26f), TextAlignmentOptions.Left, new Color(0.55f, 0.95f, 0.62f));
         TMP_Text objTxt = CreateUIText("ObjBody", objPanel.transform, font, "Investigate the Polluted Pond!", 21, new Vector2(18f, -44f), new Vector2(464f, 68f), TextAlignmentOptions.TopLeft, Color.white);
         hud.objectiveText = objTxt;
 
-        // --- CONTROLS HINT BAR (Bottom-Right) ---
-        GameObject ctrlPanel = CreateUIPanel("ControlsPanel", canvasObj.transform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-24f, 24f), new Vector2(430f, 44f), new Color(0.08f, 0.10f, 0.10f, 0.72f));
-        CreateUIText("ControlsText", ctrlPanel.transform, font, "WASD: Move | Shift: Run | E: Interact | H: Lumi Hint | Esc: Pause", 15, new Vector2(12f, -10f), new Vector2(406f, 26f), TextAlignmentOptions.Center, new Color(0.9f, 0.9f, 0.9f));
+        GameObject ctrlPanel = CreateUIPanel("ControlsPanel", canvasObj.transform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-24f, 24f), new Vector2(540f, 44f), new Color(0.08f, 0.10f, 0.10f, 0.72f));
+        CreateUIText("ControlsText", ctrlPanel.transform, font, "WASD: Move | Right-Click/Q-R: Camera | E: Interact | H: Hint | Esc: Pause", 14, new Vector2(10f, -10f), new Vector2(520f, 26f), TextAlignmentOptions.Center, new Color(0.9f, 0.9f, 0.9f));
 
-        // --- INTERACTION PROMPT (Bottom-Center above dialogue) ---
         GameObject promptObj = CreateUIPanel("InteractionPrompt", canvasObj.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 185f), new Vector2(440f, 52f), new Color(0.15f, 0.35f, 0.22f, 0.94f));
         promptObj.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0.5f);
         TMP_Text promptTxt = CreateUIText("PromptText", promptObj.transform, font, "[E] Interact", 24, Vector2.zero, new Vector2(420f, 44f), TextAlignmentOptions.Center, new Color(1f, 0.95f, 0.72f), centeredAnchor: true);
         hud.interactionPromptObj = promptObj;
         hud.interactionPromptText = promptTxt;
 
-        // --- DIALOGUE BOX (Bottom-Center) ---
         GameObject dlgPanel = CreateUIPanel("DialoguePanel", canvasObj.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 88f), new Vector2(880f, 130f), new Color(0.12f, 0.09f, 0.06f, 0.93f));
         dlgPanel.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0.5f);
         GameObject speakerBadge = CreateUIPanel("SpeakerBadge", dlgPanel.transform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(18f, -14f), new Vector2(160f, 34f), new Color(0.95f, 0.52f, 0.16f));
@@ -1039,13 +1238,11 @@ public static class WhisperWoods60Builder
         hud.speakerNameText = speakerName;
         hud.dialogueBodyText = dlgBody;
 
-        // --- RESTORATION CELEBRATION BANNER ---
         GameObject banner = CreateUIPanel("CelebrationBanner", canvasObj.transform, new Vector2(0.5f, 0.78f), new Vector2(0.5f, 0.78f), Vector2.zero, new Vector2(720f, 110f), new Color(0.14f, 0.45f, 0.25f, 0.95f));
         banner.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0.5f);
         CreateUIText("BannerTitle", banner.transform, font, "POND RESTORED! (+100 XP, +3 Magic Crystals)\nThe Forest Gate to the Heart Tree is now OPEN!", 26, Vector2.zero, new Vector2(690f, 96f), TextAlignmentOptions.Center, new Color(1f, 0.95f, 0.55f), centeredAnchor: true);
         hud.celebrationBanner = banner;
 
-        // --- PAUSE MENU PANEL ---
         GameObject pausePanel = CreateUIPanel("PausePanel", canvasObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(420f, 340f), new Color(0.10f, 0.15f, 0.11f, 0.96f));
         pausePanel.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0.5f);
         CreateUIText("PauseTitle", pausePanel.transform, font, "GAME PAUSED", 34, new Vector2(0f, 115f), new Vector2(360f, 50f), TextAlignmentOptions.Center, new Color(1f, 0.88f, 0.4f), centeredAnchor: true);
@@ -1054,7 +1251,6 @@ public static class WhisperWoods60Builder
         CreateUIButton("MenuButton", pausePanel.transform, font, "Main Menu", new Vector2(0f, -105f), new Color(0.68f, 0.26f, 0.22f));
         hud.pausePanel = pausePanel;
 
-        // Hide runtime-only popups in Edit Mode so Scene/Game view stays clean
         heldPanel.SetActive(false);
         promptObj.SetActive(false);
         dlgPanel.SetActive(false);
@@ -1064,7 +1260,7 @@ public static class WhisperWoods60Builder
         return hud;
     }
 
-    private static void BuildGameManager(PondEnvironment pond, LumiCompanion lumi, TikoNPC tiko, ForestGate gate, WhisperWoodsHUD hud, GameObject crystalsRoot)
+    private static GameManager BuildGameManager(PondEnvironment pond, LumiCompanion lumi, TikoNPC tiko, ForestGate gate, WhisperWoodsHUD hud, GameObject crystalsRoot)
     {
         GameObject mgrRoot = new GameObject("WhisperWoodsManagers");
         GameManager gm = mgrRoot.AddComponent<GameManager>();
@@ -1075,13 +1271,12 @@ public static class WhisperWoods60Builder
         gm.hud = hud;
         gm.rewardCrystalsRoot = crystalsRoot;
         gm.totalWasteItems = 6;
+        return gm;
     }
 
-    private static void WirePauseButtons(WhisperWoodsHUD hud)
+    private static void WirePauseButtons(WhisperWoodsHUD hud, GameManager gm)
     {
-        if (hud == null || hud.pausePanel == null) return;
-        GameManager gm = Object.FindAnyObjectByType<GameManager>();
-        if (gm == null) return;
+        if (hud == null || hud.pausePanel == null || gm == null) return;
 
         Transform p = hud.pausePanel.transform;
         Button resumeBtn = p.Find("ResumeButton")?.GetComponent<Button>();
@@ -1092,10 +1287,6 @@ public static class WhisperWoods60Builder
         if (restartBtn != null) UnityEditor.Events.UnityEventTools.AddPersistentListener(restartBtn.onClick, gm.RestartLevel);
         if (menuBtn != null) UnityEditor.Events.UnityEventTools.AddPersistentListener(menuBtn.onClick, gm.ReturnToMainMenu);
     }
-
-    // =========================================================================
-    // PROCEDURAL MESHES, MATERIALS, TEXTURES & AUDIO HELPERS
-    // =========================================================================
 
     private static GameObject CreatePart(PrimitiveType type, string name, Transform parent, Vector3 localPos, Quaternion localRot, Vector3 localScale, Material mat, bool keepCollider = false)
     {
@@ -1167,10 +1358,10 @@ public static class WhisperWoods60Builder
         }
 
         mat.SetTexture("_BaseMap", tex);
-        mat.SetColor("_BaseColor", new Color(0.62f, 0.62f, 0.42f, 1f));
+        mat.SetColor("_BaseColor", new Color(0.68f, 0.70f, 0.48f, 1f));
         mat.SetFloat("_AlphaClip", 1f);
         mat.SetFloat("_Cutoff", 0.38f);
-        mat.SetFloat("_Cull", 0f); // Double-sided blades
+        mat.SetFloat("_Cull", 0f);
         mat.SetFloat("_Smoothness", 0.1f);
         mat.EnableKeyword("_ALPHATEST_ON");
         mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
@@ -1197,7 +1388,7 @@ public static class WhisperWoods60Builder
             for (int s = 0; s < segs; s++)
             {
                 float a = (float)s / segs * Mathf.PI * 2f;
-                float organic = 1f + 0.08f * Mathf.Sin(a * 3f) + 0.05f * Mathf.Cos(a * 5f);
+                float organic = 1f + 0.07f * Mathf.Sin(a * 3f) + 0.04f * Mathf.Cos(a * 5f);
                 float x = Mathf.Cos(a) * rx * t * organic;
                 float z = Mathf.Sin(a) * rz * t * organic;
                 verts.Add(new Vector3(x, 0f, z));
@@ -1208,9 +1399,7 @@ public static class WhisperWoods60Builder
         for (int s = 0; s < segs; s++)
         {
             int next = (s + 1) % segs;
-            tris.Add(0);
-            tris.Add(1 + next);
-            tris.Add(1 + s);
+            tris.Add(0); tris.Add(1 + next); tris.Add(1 + s);
         }
 
         for (int r = 1; r < rings; r++)
@@ -1220,13 +1409,8 @@ public static class WhisperWoods60Builder
             for (int s = 0; s < segs; s++)
             {
                 int next = (s + 1) % segs;
-                tris.Add(innerStart + s);
-                tris.Add(innerStart + next);
-                tris.Add(outerStart + next);
-
-                tris.Add(innerStart + s);
-                tris.Add(outerStart + next);
-                tris.Add(outerStart + s);
+                tris.Add(innerStart + s); tris.Add(innerStart + next); tris.Add(outerStart + next);
+                tris.Add(innerStart + s); tris.Add(outerStart + next); tris.Add(outerStart + s);
             }
         }
 
@@ -1255,11 +1439,11 @@ public static class WhisperWoods60Builder
         for (int r = 1; r <= rings; r++)
         {
             float t = (float)r / rings;
-            float y = -depth * (1f - t * t) - 0.06f;
+            float y = -depth * (1f - t * t) - 0.04f;
             for (int s = 0; s < segs; s++)
             {
                 float a = (float)s / segs * Mathf.PI * 2f;
-                float organic = 1f + 0.08f * Mathf.Sin(a * 3f) + 0.05f * Mathf.Cos(a * 5f);
+                float organic = 1f + 0.07f * Mathf.Sin(a * 3f) + 0.04f * Mathf.Cos(a * 5f);
                 float x = Mathf.Cos(a) * rx * t * organic;
                 float z = Mathf.Sin(a) * rz * t * organic;
                 verts.Add(new Vector3(x, y, z));
@@ -1270,9 +1454,7 @@ public static class WhisperWoods60Builder
         for (int s = 0; s < segs; s++)
         {
             int next = (s + 1) % segs;
-            tris.Add(0);
-            tris.Add(1 + next);
-            tris.Add(1 + s);
+            tris.Add(0); tris.Add(1 + next); tris.Add(1 + s);
         }
 
         for (int r = 1; r < rings; r++)
@@ -1282,69 +1464,9 @@ public static class WhisperWoods60Builder
             for (int s = 0; s < segs; s++)
             {
                 int next = (s + 1) % segs;
-                tris.Add(innerStart + s);
-                tris.Add(innerStart + next);
-                tris.Add(outerStart + next);
-                tris.Add(innerStart + s);
-                tris.Add(outerStart + next);
-                tris.Add(outerStart + s);
+                tris.Add(innerStart + s); tris.Add(innerStart + next); tris.Add(outerStart + next);
+                tris.Add(innerStart + s); tris.Add(outerStart + next); tris.Add(outerStart + s);
             }
-        }
-
-        m.SetVertices(verts);
-        m.SetUVs(0, uvs);
-        m.SetTriangles(tris, 0);
-        m.RecalculateNormals();
-        m.RecalculateBounds();
-        AssetDatabase.CreateAsset(m, assetPath);
-        return m;
-    }
-
-    private static Mesh CreateOrLoadShoreRimMesh(string assetPath, float inRx, float inRz, float outRx, float outRz, int segs, Terrain terrain, Vector3 center, float waterSurfaceY)
-    {
-        Mesh existing = AssetDatabase.LoadAssetAtPath<Mesh>(assetPath);
-        if (existing != null) AssetDatabase.DeleteAsset(assetPath);
-
-        Mesh m = new Mesh { name = "PondShoreRimMesh" };
-        List<Vector3> verts = new List<Vector3>();
-        List<Vector2> uvs = new List<Vector2>();
-        List<int> tris = new List<int>();
-
-        for (int s = 0; s < segs; s++)
-        {
-            float a = (float)s / segs * Mathf.PI * 2f;
-            float organic = 1f + 0.08f * Mathf.Sin(a * 3f) + 0.05f * Mathf.Cos(a * 5f);
-
-            float ix = Mathf.Cos(a) * inRx * organic;
-            float iz = Mathf.Sin(a) * inRz * organic;
-            float ox = Mathf.Cos(a) * outRx * organic;
-            float oz = Mathf.Sin(a) * outRz * organic;
-
-            float mx = (ix + ox) * 0.5f;
-            float mz = (iz + oz) * 0.5f;
-            float outerTerrY = SampleY(terrain, center.x + ox, center.z + oz) - (waterSurfaceY - 0.08f) - 0.05f;
-
-            verts.Add(new Vector3(ix, -0.15f, iz));
-            verts.Add(new Vector3(mx, 0.14f, mz));
-            verts.Add(new Vector3(ox, outerTerrY, oz));
-
-            float u = (float)s / segs;
-            uvs.Add(new Vector2(u, 0f));
-            uvs.Add(new Vector2(u, 0.5f));
-            uvs.Add(new Vector2(u, 1f));
-        }
-
-        for (int s = 0; s < segs; s++)
-        {
-            int next = (s + 1) % segs;
-            int i0 = s * 3;
-            int n0 = next * 3;
-
-            tris.Add(i0); tris.Add(n0); tris.Add(n0 + 1);
-            tris.Add(i0); tris.Add(n0 + 1); tris.Add(i0 + 1);
-
-            tris.Add(i0 + 1); tris.Add(n0 + 1); tris.Add(n0 + 2);
-            tris.Add(i0 + 1); tris.Add(n0 + 2); tris.Add(i0 + 2);
         }
 
         m.SetVertices(verts);
@@ -1394,7 +1516,6 @@ public static class WhisperWoods60Builder
         if (existing != null) AssetDatabase.DeleteAsset(assetPath);
 
         Mesh m = new Mesh { name = "GrassClumpMesh" };
-        // Three intersecting double-sided quads at 0, 60, 120 degrees for lush 3D grass volume
         List<Vector3> verts = new List<Vector3>();
         List<Vector2> uvs = new List<Vector2>();
         List<int> tris = new List<int>();
@@ -1474,9 +1595,6 @@ public static class WhisperWoods60Builder
         renderer.sharedMaterial = pMat;
     }
 
-    // -------------------------------------------------------------------------
-    // UI FACTORY HELPERS
-    // -------------------------------------------------------------------------
     private static TMP_FontAsset LoadDefaultTMPFont()
     {
         return AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset");
@@ -1574,9 +1692,6 @@ public static class WhisperWoods60Builder
         return btn;
     }
 
-    // -------------------------------------------------------------------------
-    // PROCEDURAL WAV SFX GENERATOR
-    // -------------------------------------------------------------------------
     private static void GenerateAllAudioClips()
     {
         CreateToneWav("Assets/Audio/sfx_pickup.wav", 520f, 780f, 0.14f, 0.35f);
