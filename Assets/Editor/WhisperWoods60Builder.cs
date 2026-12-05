@@ -1054,6 +1054,13 @@ public static class WhisperWoods60Builder
         CreateUIButton("MenuButton", pausePanel.transform, font, "Main Menu", new Vector2(0f, -105f), new Color(0.68f, 0.26f, 0.22f));
         hud.pausePanel = pausePanel;
 
+        // Hide runtime-only popups in Edit Mode so Scene/Game view stays clean
+        heldPanel.SetActive(false);
+        promptObj.SetActive(false);
+        dlgPanel.SetActive(false);
+        banner.SetActive(false);
+        pausePanel.SetActive(false);
+
         return hud;
     }
 
