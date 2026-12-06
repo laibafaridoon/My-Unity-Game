@@ -39,6 +39,10 @@ public class WhisperWoodsHUD : MonoBehaviour
     [Header("Pause Menu")]
     public GameObject pausePanel;
 
+    [Header("Level Complete Menu")]
+    public GameObject levelCompletePanel;
+    public TMP_Text levelCompleteStatsText;
+
     private Coroutine dialogueRoutine;
     private Coroutine bannerRoutine;
 
@@ -48,6 +52,7 @@ public class WhisperWoodsHUD : MonoBehaviour
         if (heldItemPanel != null) heldItemPanel.SetActive(false);
         if (celebrationBanner != null) celebrationBanner.SetActive(false);
         if (pausePanel != null) pausePanel.SetActive(false);
+        if (levelCompletePanel != null) levelCompletePanel.SetActive(false);
     }
 
     public void RefreshStats(float health, int xp, int crystals, string objective)
@@ -166,5 +171,17 @@ public class WhisperWoodsHUD : MonoBehaviour
     {
         if (pausePanel != null)
             pausePanel.SetActive(visible);
+    }
+
+    public void ShowLevelComplete(int xp, int crystals, float health)
+    {
+        if (celebrationBanner != null)
+            celebrationBanner.SetActive(false);
+
+        if (levelCompleteStatsText != null)
+            levelCompleteStatsText.text = $"Forest Health: {Mathf.RoundToInt(health)}%\nTotal XP Earned: {xp}\nMagic Crystals Collected: {crystals}";
+
+        if (levelCompletePanel != null)
+            levelCompletePanel.SetActive(true);
     }
 }

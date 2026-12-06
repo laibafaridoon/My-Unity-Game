@@ -22,6 +22,7 @@ public class GameManager : MonoBehaviour
     public int sortedWasteCount = 0;
     public bool talkedToTiko = false;
     public bool pondRestored = false;
+    public bool heartTreeAwakened = false;
 
     [Header("Scene References")]
     public PondEnvironment pondEnvironment;
@@ -30,6 +31,7 @@ public class GameManager : MonoBehaviour
     public ForestGate forestGate;
     public WhisperWoodsHUD hud;
     public GameObject rewardCrystalsRoot;
+    public GameObject heartTreeWaypoint;
 
     public bool IsPaused { get; private set; }
 
@@ -48,6 +50,9 @@ public class GameManager : MonoBehaviour
     {
         if (rewardCrystalsRoot != null)
             rewardCrystalsRoot.SetActive(false);
+
+        if (heartTreeWaypoint != null)
+            heartTreeWaypoint.SetActive(false);
 
         UpdateAllUI();
 
@@ -165,6 +170,9 @@ public class GameManager : MonoBehaviour
         if (rewardCrystalsRoot != null)
             rewardCrystalsRoot.SetActive(true);
 
+        if (heartTreeWaypoint != null)
+            heartTreeWaypoint.SetActive(true);
+
         if (AudioFeedbackManager.Instance != null)
             AudioFeedbackManager.Instance.PlayUnlock();
 
@@ -173,6 +181,29 @@ public class GameManager : MonoBehaviour
 
         if (hud != null)
             hud.ShowRestorationBanner();
+    }
+
+    public void OnHeartTreeAwakened()
+    {
+        if (heartTreeAwakened) return;
+        heartTreeAwakened = true;
+        AddRewards(150, 2);
+
+        if (AudioFeedbackManager.Instance != null)
+            AudioFeedbackManager.Instance.PlayUnlock();
+
+        if (hud != null)
+        {
+            hud.ShowDialogue(
+                "Lumi",
+                "You awakened the Heart Tree! Look how bright the forest shines now — Level 1 Complete!",
+                6.0f,
+                isLumi: true
+            );
+            hud.ShowLevelComplete(xp, magicCrystals, forestHealth);
+        }
+
+        UpdateAllUI();
     }
 
     public void AddRewards(int xpAmount, int crystalAmount)
@@ -184,8 +215,10 @@ public class GameManager : MonoBehaviour
 
     public string GetCurrentObjectiveText()
     {
+        if (heartTreeAwakened)
+            return "Level 1 Complete! The Polluted Pond is clean and the Heart Tree is awakened!";
         if (pondRestored)
-            return "Pond Restored! Collect Magic Crystals & explore the unlocked Heart Tree path!";
+            return "Pond Restored! Walk through the Wooden Gate & press [E] at the Heart Tree!";
         if (!talkedToTiko && sortedWasteCount == 0)
             return "Investigate the Polluted Pond & talk to Tiko or Lumi [Press E]";
         return $"Clean the Polluted Pond: Sort waste into bins ({sortedWasteCount}/{totalWasteItems})";

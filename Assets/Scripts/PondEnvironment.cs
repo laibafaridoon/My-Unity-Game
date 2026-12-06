@@ -12,6 +12,7 @@ public class PondEnvironment : MonoBehaviour
     public Renderer pondBedRenderer;
     public GameObject pollutionSludgeGroup;
     public ParticleSystem restorationParticles;
+    public ParticleSystem loopRestoredSparkles;
     public Light pondMagicalLight;
 
     [Header("Polluted Water Look (Damaged)")]
@@ -20,9 +21,9 @@ public class PondEnvironment : MonoBehaviour
     public Color pollutedFoam = new Color(0.55f, 0.52f, 0.30f, 0.8f);
 
     [Header("Restored Water Look (Healthy)")]
-    public Color restoredShallow = new Color(0.32f, 0.84f, 0.88f, 0.55f);
-    public Color restoredDeep = new Color(0.03f, 0.36f, 0.58f, 0.92f);
-    public Color restoredFoam = new Color(0.95f, 0.99f, 1.0f, 0.95f);
+    public Color restoredShallow = new Color(0.16f, 0.95f, 0.92f, 0.45f);
+    public Color restoredDeep = new Color(0.02f, 0.56f, 0.74f, 0.88f);
+    public Color restoredFoam = new Color(0.95f, 1.0f, 1.0f, 0.98f);
 
     [Header("Shoreline Vegetation")]
     public Renderer[] shoreGrassRenderers;
@@ -70,6 +71,8 @@ public class PondEnvironment : MonoBehaviour
             sparklesPlayed = true;
             if (restorationParticles != null)
                 restorationParticles.Play();
+            if (loopRestoredSparkles != null)
+                loopRestoredSparkles.Play();
         }
     }
 
@@ -108,7 +111,20 @@ public class PondEnvironment : MonoBehaviour
 
         if (pondMagicalLight != null)
         {
-            pondMagicalLight.intensity = Mathf.Lerp(0f, 3.2f, t);
+            pondMagicalLight.intensity = Mathf.Lerp(0f, 6.5f, t);
+        }
+
+        if (pondBedRenderer != null && pondBedRenderer.material != null)
+        {
+            Material bm = pondBedRenderer.material;
+            Color bedColor = Color.Lerp(new Color(0.26f, 0.23f, 0.17f), new Color(0.22f, 0.72f, 0.76f), t);
+            if (bm.HasProperty("_BaseColor"))
+                bm.SetColor("_BaseColor", bedColor);
+            if (bm.HasProperty("_EmissionColor"))
+            {
+                bm.EnableKeyword("_EMISSION");
+                bm.SetColor("_EmissionColor", Color.Lerp(Color.black, new Color(0.10f, 0.58f, 0.65f) * 1.35f, t));
+            }
         }
 
         if (shoreGrassRenderers != null)

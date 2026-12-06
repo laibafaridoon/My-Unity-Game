@@ -16,7 +16,7 @@ using System.Collections.Generic;
 [InitializeOnLoad]
 public static class WhisperWoods60Builder
 {
-    private const string PREF_KEY = "WhisperWoods60Builder_Applied_v2";
+    private const string PREF_KEY = "WhisperWoods60Builder_Applied_v3";
     private const string SCENE_PATH = "Assets/Scenes/Level1.unity";
     private const string ROOT_SCENE_PATH = "Assets/Level1.unity";
 
@@ -94,12 +94,12 @@ public static class WhisperWoods60Builder
 
         // 9. Build Rustic Wooden Bridge/Archway Gate & Giant Glowing Heart Tree visible behind Pond!
         ForestGate gate = BuildForestGate(terrain);
-        GameObject crystalsRoot = BuildHeartTreeAndCrystals(terrain, pondCenter);
+        GameObject crystalsRoot = BuildHeartTreeAndCrystals(terrain, pondCenter, out GameObject heartWaypoint);
 
         // 10. Build AudioFeedbackManager, HUD Canvas, and GameManager
         BuildAudioManager();
         WhisperWoodsHUD hud = BuildHUD();
-        GameManager gm = BuildGameManager(pondEnv, lumi, tiko, gate, hud, crystalsRoot);
+        GameManager gm = BuildGameManager(pondEnv, lumi, tiko, gate, hud, crystalsRoot, heartWaypoint);
         if (wildlifeRoot != null)
             wildlifeRoot.SetActive(false);
 
@@ -510,12 +510,19 @@ public static class WhisperWoods60Builder
         ConfigureSparkleParticles(ps, new Color(0.35f, 0.95f, 1f, 1f), radiusX * 0.75f, loop: false);
         ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
+        GameObject loopSparkleObj = new GameObject("PondLoopShimmer");
+        loopSparkleObj.transform.SetParent(pondObj.transform, false);
+        loopSparkleObj.transform.localPosition = new Vector3(0f, 0.35f, 0f);
+        ParticleSystem loopPs = loopSparkleObj.AddComponent<ParticleSystem>();
+        ConfigureSparkleParticles(loopPs, new Color(0.45f, 1.0f, 0.95f, 0.9f), radiusX * 0.85f, loop: true);
+        loopPs.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
         GameObject lightObj = new GameObject("PondMagicLight");
         lightObj.transform.position = new Vector3(center.x, waterSurfaceY + 2.5f, center.z);
         Light pondLight = lightObj.AddComponent<Light>();
         pondLight.type = LightType.Point;
-        pondLight.color = new Color(0.42f, 0.94f, 1f);
-        pondLight.range = 15f;
+        pondLight.color = new Color(0.28f, 0.96f, 1f);
+        pondLight.range = 18f;
         pondLight.intensity = 0f;
 
         PondEnvironment pondEnv = pondObj.GetComponent<PondEnvironment>();
@@ -524,6 +531,7 @@ public static class WhisperWoods60Builder
         pondEnv.pondBedRenderer = bedMR;
         pondEnv.pollutionSludgeGroup = sludgeGroup;
         pondEnv.restorationParticles = ps;
+        pondEnv.loopRestoredSparkles = loopPs;
         pondEnv.pondMagicalLight = pondLight;
 
         EditorUtility.SetDirty(pondObj);
@@ -992,6 +1000,7 @@ public static class WhisperWoods60Builder
             GameObject labelObj = new GameObject("Label");
             labelObj.transform.SetParent(binObj.transform, false);
             labelObj.transform.localPosition = new Vector3(0f, 1.55f, 0f);
+            labelObj.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
             TextMeshPro tmp = labelObj.AddComponent<TextMeshPro>();
             if (font != null) tmp.font = font;
             tmp.text = b.label;
@@ -1068,7 +1077,7 @@ public static class WhisperWoods60Builder
         return fg;
     }
 
-    private static GameObject BuildHeartTreeAndCrystals(Terrain terrain, Vector3 pondCenter)
+    private static GameObject BuildHeartTreeAndCrystals(Terrain terrain, Vector3 pondCenter, out GameObject heartWaypoint)
     {
         GameObject area = new GameObject("HeartTreeArea");
         Vector3 treePos = new Vector3(11.0f, 0f, 24.0f);
@@ -1084,15 +1093,31 @@ public static class WhisperWoods60Builder
             heartTree.transform.localScale = Vector3.one * 1.35f;
         }
 
+        // True smooth parametric 3D Heart Mesh embedded cleanly into the trunk!
+        Mesh heartMesh = CreateOrLoadHeartMesh("Assets/Models/HeartEmblemMesh.asset");
+
         GameObject heartObj = new GameObject("GlowingHeartEmblem");
         heartObj.transform.SetParent(area.transform, false);
-        heartObj.transform.position = treePos + new Vector3(0.65f, 2.8f, 0f);
+        heartObj.transform.position = treePos + new Vector3(0.55f, 3.05f, 0f);
         heartObj.transform.rotation = Quaternion.Euler(0f, 90f, 0f);
 
-        Material heartMat = CreateOrUpdateEmissiveMaterial("Assets/Materials/HeartTreeGlowMat.mat", new Color(1.0f, 0.88f, 0.35f), new Color(1.0f, 0.78f, 0.22f) * 3.0f);
-        CreatePart(PrimitiveType.Sphere, "HeartLobeL", heartObj.transform, new Vector3(-0.32f, 0.25f, 0f), Quaternion.identity, new Vector3(0.70f, 0.70f, 0.35f), heartMat);
-        CreatePart(PrimitiveType.Sphere, "HeartLobeR", heartObj.transform, new Vector3(0.32f, 0.25f, 0f), Quaternion.identity, new Vector3(0.70f, 0.70f, 0.35f), heartMat);
-        CreatePart(PrimitiveType.Cube, "HeartTip", heartObj.transform, new Vector3(0f, -0.15f, 0f), Quaternion.Euler(0f, 0f, 45f), new Vector3(0.75f, 0.75f, 0.32f), heartMat);
+        Material heartCoreMat = CreateOrUpdateEmissiveMaterial("Assets/Materials/HeartTreeCoreMat.mat", new Color(1.0f, 0.96f, 0.78f), new Color(1.0f, 0.92f, 0.55f) * 4.2f);
+        heartCoreMat.SetFloat("_Cull", 0f);
+        Material heartHaloMat = CreateOrUpdateEmissiveMaterial("Assets/Materials/HeartTreeGlowMat.mat", new Color(1.0f, 0.68f, 0.14f, 0.55f), new Color(1.0f, 0.62f, 0.10f) * 2.4f, transparent: true);
+        heartHaloMat.SetFloat("_Cull", 0f);
+
+        GameObject coreGo = new GameObject("HeartCore");
+        coreGo.transform.SetParent(heartObj.transform, false);
+        coreGo.transform.localScale = new Vector3(0.85f, 0.85f, 0.45f);
+        coreGo.AddComponent<MeshFilter>().sharedMesh = heartMesh;
+        coreGo.AddComponent<MeshRenderer>().sharedMaterial = heartCoreMat;
+
+        GameObject haloGo = new GameObject("HeartOuterGlow");
+        haloGo.transform.SetParent(heartObj.transform, false);
+        haloGo.transform.localPosition = new Vector3(0f, 0f, -0.04f);
+        haloGo.transform.localScale = new Vector3(1.18f, 1.18f, 0.25f);
+        haloGo.AddComponent<MeshFilter>().sharedMesh = heartMesh;
+        haloGo.AddComponent<MeshRenderer>().sharedMaterial = heartHaloMat;
 
         GameObject treeLightObj = new GameObject("HeartTreeGlowLight");
         treeLightObj.transform.SetParent(area.transform, false);
@@ -1100,14 +1125,38 @@ public static class WhisperWoods60Builder
         Light hl = treeLightObj.AddComponent<Light>();
         hl.type = LightType.Point;
         hl.color = new Color(1.0f, 0.84f, 0.32f);
-        hl.range = 20f;
-        hl.intensity = 5.0f;
+        hl.range = 22f;
+        hl.intensity = 5.5f;
 
         GameObject treeSparkles = new GameObject("HeartTreeFireflies");
         treeSparkles.transform.SetParent(area.transform, false);
         treeSparkles.transform.position = treePos + Vector3.up * 3.2f;
         ParticleSystem ps = treeSparkles.AddComponent<ParticleSystem>();
         ConfigureSparkleParticles(ps, new Color(1.0f, 0.9f, 0.4f, 0.9f), 2.8f, loop: true);
+
+        // Golden Waypoint Beacon + Interactable trigger at the base of the Heart Tree
+        GameObject shrineTrigger = new GameObject("HeartTreeShrine");
+        shrineTrigger.transform.SetParent(area.transform, false);
+        shrineTrigger.transform.position = treePos + new Vector3(1.6f, 0f, 0f);
+        SphereCollider shrineCol = shrineTrigger.AddComponent<SphereCollider>();
+        shrineCol.isTrigger = true;
+        shrineCol.center = new Vector3(0f, 1.0f, 0f);
+        shrineCol.radius = 2.4f;
+
+        Material beamMat = CreateOrUpdateEmissiveMaterial("Assets/Materials/HeartWaypointBeamMat.mat", new Color(1f, 0.88f, 0.35f, 0.28f), new Color(1f, 0.82f, 0.25f) * 2.0f, transparent: true);
+        heartWaypoint = CreatePart(PrimitiveType.Cylinder, "HeartTreeWaypointBeam", shrineTrigger.transform, new Vector3(0f, 3.0f, 0f), Quaternion.identity, new Vector3(1.1f, 3.0f, 1.1f), beamMat);
+
+        GameObject burstObj = new GameObject("HeartAwakeningBurst");
+        burstObj.transform.SetParent(area.transform, false);
+        burstObj.transform.position = treePos + new Vector3(0.8f, 3.2f, 0f);
+        ParticleSystem burst = burstObj.AddComponent<ParticleSystem>();
+        ConfigureSparkleParticles(burst, new Color(1.0f, 0.92f, 0.40f, 1f), 2.5f, loop: false);
+        burst.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+        HeartTreeInteractable hti = shrineTrigger.AddComponent<HeartTreeInteractable>();
+        hti.awakeningBurst = burst;
+        hti.heartLight = hl;
+        hti.waypointBeam = heartWaypoint;
 
         GameObject crystalsRoot = new GameObject("RewardCrystalsRoot");
         Material crystalMat = CreateOrUpdateEmissiveMaterial("Assets/Materials/MagicCrystalMat.mat", new Color(0.25f, 0.92f, 1.0f), new Color(0.25f, 0.92f, 1.0f) * 2.2f);
@@ -1251,16 +1300,28 @@ public static class WhisperWoods60Builder
         CreateUIButton("MenuButton", pausePanel.transform, font, "Main Menu", new Vector2(0f, -105f), new Color(0.68f, 0.26f, 0.22f));
         hud.pausePanel = pausePanel;
 
+        // LEVEL 1 COMPLETE CELEBRATION PANEL
+        GameObject completePanel = CreateUIPanel("LevelCompletePanel", canvasObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(560f, 410f), new Color(0.09f, 0.20f, 0.14f, 0.96f));
+        completePanel.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0.5f);
+        CreateUIText("CompleteTitle", completePanel.transform, font, "LEVEL 1 COMPLETE!", 36, new Vector2(0f, 145f), new Vector2(500f, 52f), TextAlignmentOptions.Center, new Color(1f, 0.90f, 0.38f), centeredAnchor: true);
+        CreateUIText("CompleteSub", completePanel.transform, font, "The Polluted Pond is sparkling & the Heart Tree is awakened!", 21, new Vector2(0f, 92f), new Vector2(500f, 50f), TextAlignmentOptions.Center, Color.white, centeredAnchor: true);
+        TMP_Text statsTxt = CreateUIText("CompleteStats", completePanel.transform, font, "Forest Health: 100%\nTotal XP: 0\nMagic Crystals: 0", 22, new Vector2(0f, 12f), new Vector2(460f, 100f), TextAlignmentOptions.Center, new Color(0.55f, 0.96f, 1f), centeredAnchor: true);
+        CreateUIButton("PlayAgainButton", completePanel.transform, font, "Play Again", new Vector2(-130f, -125f), new Color(0.22f, 0.64f, 0.32f));
+        CreateUIButton("CompleteMenuButton", completePanel.transform, font, "Main Menu", new Vector2(130f, -125f), new Color(0.68f, 0.28f, 0.22f));
+        hud.levelCompletePanel = completePanel;
+        hud.levelCompleteStatsText = statsTxt;
+
         heldPanel.SetActive(false);
         promptObj.SetActive(false);
         dlgPanel.SetActive(false);
         banner.SetActive(false);
         pausePanel.SetActive(false);
+        completePanel.SetActive(false);
 
         return hud;
     }
 
-    private static GameManager BuildGameManager(PondEnvironment pond, LumiCompanion lumi, TikoNPC tiko, ForestGate gate, WhisperWoodsHUD hud, GameObject crystalsRoot)
+    private static GameManager BuildGameManager(PondEnvironment pond, LumiCompanion lumi, TikoNPC tiko, ForestGate gate, WhisperWoodsHUD hud, GameObject crystalsRoot, GameObject heartWaypoint)
     {
         GameObject mgrRoot = new GameObject("WhisperWoodsManagers");
         GameManager gm = mgrRoot.AddComponent<GameManager>();
@@ -1270,22 +1331,36 @@ public static class WhisperWoods60Builder
         gm.forestGate = gate;
         gm.hud = hud;
         gm.rewardCrystalsRoot = crystalsRoot;
+        gm.heartTreeWaypoint = heartWaypoint;
         gm.totalWasteItems = 6;
         return gm;
     }
 
     private static void WirePauseButtons(WhisperWoodsHUD hud, GameManager gm)
     {
-        if (hud == null || hud.pausePanel == null || gm == null) return;
+        if (hud == null || gm == null) return;
 
-        Transform p = hud.pausePanel.transform;
-        Button resumeBtn = p.Find("ResumeButton")?.GetComponent<Button>();
-        Button restartBtn = p.Find("RestartButton")?.GetComponent<Button>();
-        Button menuBtn = p.Find("MenuButton")?.GetComponent<Button>();
+        if (hud.pausePanel != null)
+        {
+            Transform p = hud.pausePanel.transform;
+            Button resumeBtn = p.Find("ResumeButton")?.GetComponent<Button>();
+            Button restartBtn = p.Find("RestartButton")?.GetComponent<Button>();
+            Button menuBtn = p.Find("MenuButton")?.GetComponent<Button>();
 
-        if (resumeBtn != null) UnityEditor.Events.UnityEventTools.AddPersistentListener(resumeBtn.onClick, gm.ResumeGame);
-        if (restartBtn != null) UnityEditor.Events.UnityEventTools.AddPersistentListener(restartBtn.onClick, gm.RestartLevel);
-        if (menuBtn != null) UnityEditor.Events.UnityEventTools.AddPersistentListener(menuBtn.onClick, gm.ReturnToMainMenu);
+            if (resumeBtn != null) UnityEditor.Events.UnityEventTools.AddPersistentListener(resumeBtn.onClick, gm.ResumeGame);
+            if (restartBtn != null) UnityEditor.Events.UnityEventTools.AddPersistentListener(restartBtn.onClick, gm.RestartLevel);
+            if (menuBtn != null) UnityEditor.Events.UnityEventTools.AddPersistentListener(menuBtn.onClick, gm.ReturnToMainMenu);
+        }
+
+        if (hud.levelCompletePanel != null)
+        {
+            Transform cp = hud.levelCompletePanel.transform;
+            Button playAgainBtn = cp.Find("PlayAgainButton")?.GetComponent<Button>();
+            Button cMenuBtn = cp.Find("CompleteMenuButton")?.GetComponent<Button>();
+
+            if (playAgainBtn != null) UnityEditor.Events.UnityEventTools.AddPersistentListener(playAgainBtn.onClick, gm.RestartLevel);
+            if (cMenuBtn != null) UnityEditor.Events.UnityEventTools.AddPersistentListener(cMenuBtn.onClick, gm.ReturnToMainMenu);
+        }
     }
 
     private static GameObject CreatePart(PrimitiveType type, string name, Transform parent, Vector3 localPos, Quaternion localRot, Vector3 localScale, Material mat, bool keepCollider = false)
@@ -1416,6 +1491,59 @@ public static class WhisperWoods60Builder
 
         m.SetVertices(verts);
         m.SetUVs(0, uvs);
+        m.SetTriangles(tris, 0);
+        m.RecalculateNormals();
+        m.RecalculateBounds();
+        AssetDatabase.CreateAsset(m, assetPath);
+        return m;
+    }
+
+    private static Mesh CreateOrLoadHeartMesh(string assetPath)
+    {
+        Mesh existing = AssetDatabase.LoadAssetAtPath<Mesh>(assetPath);
+        if (existing != null) AssetDatabase.DeleteAsset(assetPath);
+
+        Mesh m = new Mesh { name = "HeartEmblemMesh" };
+        List<Vector3> verts = new List<Vector3>();
+        List<int> tris = new List<int>();
+
+        int segs = 48;
+        float halfDepth = 0.14f;
+
+        // Center front & back vertices
+        verts.Add(new Vector3(0f, 0.12f, halfDepth));
+        verts.Add(new Vector3(0f, 0.12f, -halfDepth));
+
+        for (int i = 0; i < segs; i++)
+        {
+            float t = ((float)i / segs) * Mathf.PI * 2f;
+            float hx = 16f * Mathf.Pow(Mathf.Sin(t), 3f);
+            float hy = 13f * Mathf.Cos(t) - 5f * Mathf.Cos(2f * t) - 2f * Mathf.Cos(3f * t) - Mathf.Cos(4f * t);
+            float sx = hx / 16f * 0.72f;
+            float sy = (hy + 2.5f) / 16f * 0.72f;
+
+            verts.Add(new Vector3(sx, sy, halfDepth));
+            verts.Add(new Vector3(sx, sy, -halfDepth));
+        }
+
+        for (int i = 0; i < segs; i++)
+        {
+            int next = (i + 1) % segs;
+            int fCurr = 2 + i * 2;
+            int bCurr = 3 + i * 2;
+            int fNext = 2 + next * 2;
+            int bNext = 3 + next * 2;
+
+            // Front cap
+            tris.Add(0); tris.Add(fNext); tris.Add(fCurr);
+            // Back cap
+            tris.Add(1); tris.Add(bCurr); tris.Add(bNext);
+            // Side rim
+            tris.Add(fCurr); tris.Add(fNext); tris.Add(bNext);
+            tris.Add(fCurr); tris.Add(bNext); tris.Add(bCurr);
+        }
+
+        m.SetVertices(verts);
         m.SetTriangles(tris, 0);
         m.RecalculateNormals();
         m.RecalculateBounds();
